@@ -1,261 +1,94 @@
-"""``langslice.engines``: the engines as library calls over several sections and
-candidate planes, returning registrations that nothing writes until the script
-chooses."""
+"""``langslice.engines`` as library calls: a deformation made at a new plane moves its section in
+the same write, SPOmiAlign's transforms land near the truth without writing, and Elastix fits
+sections together in its workers as it fits them one at a time. The truth is where the slab
+job's sections really sit, worked out from how ``render_section`` drew them, so no engine is in
+the oracle."""
 
 from __future__ import annotations
 
-import dataclasses
-from pathlib import Path
-from typing import Any
-
+import cv2
 import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core.atlas.planes import SlicePlane
-from langslice.core.geometry.affine import orientation_fractions
-from langslice.core.geometry.landmarks import section_pairs, transform
 from langslice.core.refusal import RefusedError
-from langslice.job.registration import Registration, Registrations
-from tests.allen_slab import plane_of
-from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
-from tests.placing import adjusted
-from tests.registration_calls import elastix, fireants
-from tests.slab_job import POSITIONS, fit_affine, slab_job
+from tests.allen_slab import PIXELS_TO_PLANE, SECTION_MM_PER_PX, SMOOTH_FIELD, AllenSlab, plane_of
+from tests.slab_job import POSITIONS, SECTION_SHRINK, fit_affine, place_affine, slab_job
 
 SECTION = "s0.png"
-OFF_TRUTH = {name: round(position - 0.2, 6) for name, position in POSITIONS.items()}
-"""The slab job's sections placed 0.2 mm in front of the planes they were cut at, where a plane
-search starts so that finding the planes means moving."""
-DEPTH_TOLERANCE_MM = 0.025
-"""How near a found depth must come to the cut plane: half a slab voxel (a bent section's best
-linear fit lies 13 to 19 um behind its plane)."""
 
 
-def truth_and_tissue(job: Any) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """Where each fixed image grid pixel of the slab job's sections really sits in the
-    atlas, and per section the pixels well inside its tissue."""
-    truth = true_native_map(job.section(SECTION).fixed_size)
-    return truth, {
-        name: tissue_pixels(truth, plane_of(position)) for name, position in POSITIONS.items()
-    }
+def true_native_map(fixed_size: tuple[int, int]) -> np.ndarray:
+    """``(H, W, 2)``: the native atlas pixel ``[x, y]`` each fixed image grid pixel of a slab job
+    section shows, under ``SMOOTH_FIELD``."""
+    drawn = [(np.arange(n) + 0.5) / SECTION_SHRINK - 0.5 for n in fixed_size]
+    grid_x, grid_y = (a.astype(np.float32) for a in np.meshgrid(*drawn))
+    pushed = cv2.remap(SMOOTH_FIELD().astype(np.float32), grid_x, grid_y, cv2.INTER_LINEAR)
+    placed = np.stack([grid_x, grid_y], axis=-1) + pushed / SECTION_MM_PER_PX
+    return placed @ PIXELS_TO_PLANE[:2, :2].T + PIXELS_TO_PLANE[:2, 2]
 
 
-def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.ndarray]) -> float:
-    """How far the section's written linear placement lies from the truth."""
-    return mean_error_px(job.section(name).native_xy(), truth, inside[name])
+def mean_error_px(native_map: np.ndarray, truth: np.ndarray, position_mm: float) -> float:
+    """The mean distance in native atlas pixels from *native_map* to *truth* over the pixels
+    well inside the tissue of the atlas plane at *position_mm*."""
+    labels = (AllenSlab().annotation[plane_of(position_mm)] > 0).astype(np.float32)
+    x, y = (truth[..., axis].astype(np.float32) for axis in (0, 1))
+    seen = cv2.remap(labels, x, y, cv2.INTER_NEAREST)
+    inside = cv2.erode((seen > 0).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    return float(np.linalg.norm(native_map - truth, axis=-1)[inside].mean())
 
 
-@pytest.mark.slow
-def test_elastix_at_another_plane_holds_it_and_writes_nothing() -> None:
+def test_a_deformation_made_at_a_new_plane_moves_the_section_in_the_same_write() -> None:
     with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, list(POSITIONS))
-        before = {name: job.section(name).affine for name in POSITIONS}
-        held = [job.section(SECTION), job.section("s1.png")]
-        own = elastix(held)
-        assert [registration.at_position_mm for registration in own] == [None, None]
-        there = SlicePlane(POSITIONS["s1.png"], 2.0, 0.0)
-        moved = elastix(held, at={SECTION: there})
-        assert isinstance(moved, Registrations) and len(moved) == 2
-        by_id = {registration.id: registration for registration in moved}
-        assert by_id[SECTION].at_position_mm == pytest.approx(there.position_mm)
-        assert by_id[SECTION].at_angles == (2.0, 0.0)
-        assert by_id["s1.png"].at_position_mm is None
-        assert {name: job.section(name).affine for name in POSITIONS} == before
-
-
-@pytest.mark.slow
-def test_a_failed_section_keeps_the_rest_and_says_why() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION, "s1.png"])
-        held = [job.section(SECTION), job.section("s1.png")]
-        made = elastix(held, at={SECTION: SlicePlane(1e6, 0.0, 0.0)})
-        assert len(made) == 1 and made[0].id == "s1.png"
-        assert len(made.failed) == 1 and made.failed[0].section == SECTION
-
-
-@pytest.mark.slow
-def test_a_sections_own_mask_moves_its_fit() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
-        width, height = section.fixed_size
-        left = np.zeros((height, width), bool)
-        left[:, : width // 2] = True
-        mine = elastix(section, fixed_mask=left)
-        plain = elastix(section)
-        assert not np.allclose(mine[0].matrix, plain[0].matrix)
-        assert job.write([mine[0]]).ok
+        moved_to = POSITIONS[SECTION] + 0.05
+        bent = section.deformation_from(section.native_xy() + 0.5, position_mm=moved_to)
+        assert bent.position_mm == pytest.approx(moved_to)
+        written = job.write([bent])
+        assert written.ok and written.rows[0]["status"] == "ok", written
+        held = job.section(SECTION)
+        assert held.position_mm == pytest.approx(moved_to) and held.deformation is not None
+        tilted = held.deformation_from(held.native_xy(), position_mm=moved_to, angles=(3.0, 0.0))
+        assert job.write([tilted]).ok
+        held = job.section(SECTION)
+        assert held.angles == (3.0, 0.0) and held.deformation is not None
 
 
 @pytest.mark.slow
-def test_fireants_gives_a_deformation_that_lands_nearer_the_true_placement() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        truth, inside = truth_and_tissue(job)
-        linear = affine_error(job, SECTION, truth, inside)
-        made = fireants(job.section(SECTION))
-        assert len(made) == 1 and not made.failed
-        assert made[0].deformation is not None and made[0].map.ndim == 3
-        deformed = mean_error_px(made[0].map, truth, inside[SECTION])
-        assert deformed < 0.65 * linear and deformed < 0.5
-
-
-@pytest.mark.slow
-def test_an_unknown_fireants_metric_fails() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        refused = fireants(job.section(SECTION), metric="lddmm")
-        assert not refused and refused.failed
-
-
-@pytest.mark.slow
-def test_spomialign_gives_transforms_without_writing() -> None:
-    from langslice.engines.spomialign_fit.matching import weights_missing
+def test_spomialign_gives_transforms_near_the_truth_without_writing() -> None:
+    from langslice.engines.spomialign_fit.engine import weights_missing
 
     if weights_missing():
         pytest.skip("SPOmiAlign's RoMa weights are not downloaded")
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
-        truth, inside = truth_and_tissue(job)
+        truth = true_native_map(job.section(SECTION).fixed_size)
         before = job.section(SECTION).affine
         made = engines.spomialign([job.section(SECTION), job.section("s1.png")])
-        assert len(made) + len(made.failed) == 2
-        assert job.section(SECTION).affine == before
-        assert all(registration.transform is not None for registration in made)
+        assert len(made) + len(made.failed) == 2 and job.section(SECTION).affine == before
         for registration in made:
-            assert mean_error_px(registration.map, truth, inside[registration.id]) < 1.5
+            assert registration.kind == "affine"
+            assert mean_error_px(registration.map, truth, POSITIONS[registration.id]) < 1.5
         assert all(miss.refusal.message for miss in made.failed)
-        with pytest.raises(RefusedError) as both:
+        with pytest.raises(RefusedError, match="both"):
             engines.spomialign(job.section(SECTION), fit="both")
-        assert "both" in str(both.value)
 
 
 @pytest.mark.slow
-def test_elastix_fits_sections_together_in_its_workers_and_matches_one_at_a_time(
+def test_elastix_fits_sections_together_in_its_workers_as_one_at_a_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """On sixteen cores a call's sections are fitted two at once, each in a worker process, and
-    the transforms are the ones fitted in turn."""
+    """On sixteen cores and enough memory two sections fit at once, each in a worker process."""
     from langslice.engines import elastix as elastix_engine
 
     monkeypatch.setenv("LANGSLICE_CPU_CORES", "16")
     monkeypatch.setattr(elastix_engine, "free_memory_gib", lambda: 64.0)
     with slab_job(positions=POSITIONS) as job:
         sections = [job.section(name) for name in POSITIONS]
-        together = elastix(sections)
-        apart = elastix(sections, at_once=1)
+        method = engines.ElastixAffineRegistration()
+        assert method.parallel_fits == 2
+        together = engines.register(sections, method)
         assert not together.failed and len(together) == len(sections)
-        for alone, beside in zip(apart, together, strict=True):
-            assert np.array_equal(alone.matrix, beside.matrix)
-
-
-def landmark_error(registration: Registration, record: Any) -> np.ndarray:
-    gh, gw = registration.map.shape[:2]
-    pairs = section_pairs(record)
-    fractions = [pair.section_fraction_xy for pair in pairs]
-    ends = (
-        transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
-        * np.array([gw, gh])
-        - 0.5
-    )
-    reached = np.array([registration.map[round(y), round(x)] for x, y in ends])
-    wanted = np.array([pair.atlas_native_xy for pair in pairs])
-    return np.linalg.norm(reached - wanted, axis=1)
-
-
-def _saved_pair_ends(section: Any, record: Any) -> np.ndarray:
-    """The section ends of *record*'s saved pairs, fixed image grid pixels."""
-    width, height = section.fixed_size
-    fractions = [pair.section_fraction_xy for pair in section_pairs(record)]
-    return (
-        transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
-        * np.array([width, height])
-        - 0.5
-    )
-
-
-@pytest.mark.slow
-def test_a_deformation_made_at_a_new_plane_moves_the_section_in_the_same_write() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
-        section = job.section(SECTION)
-        moved_to = POSITIONS[SECTION] + 0.05
-        bent = section.deformation_from(section.native_xy() + 0.5, position_mm=moved_to)
-        assert bent.at_position_mm == bent.position_mm == pytest.approx(moved_to)
-        written = job.write([bent])
-        assert written.ok and written.rows[0]["status"] == "ok", written
-        assert job.section(SECTION).position_mm == pytest.approx(moved_to)
-        assert job.section(SECTION).deformation is not None
-        held = job.section(SECTION)
-        tilted = held.deformation_from(held.native_xy(), position_mm=moved_to, angles=(3.0, 0.0))
-        assert job.write([tilted]).ok
-        assert job.section(SECTION).angles == (3.0, 0.0)
-        assert job.section(SECTION).deformation is not None
-
-
-def test_a_section_placed_in_the_atlas_lands_back_on_its_own_pixels() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        plane = job.atlas.planes(POSITIONS[SECTION])
-        xy = np.array([[3.0, 4.0], [40.5, 12.25], [0.0, 0.0]])
-        micrometres = plane.points_um(xy)
-        depth_um = POSITIONS[SECTION] * 1000.0
-        assert np.allclose(micrometres[:2], [[depth_um, 200.0, 150.0], [depth_um, 612.5, 2025.0]])
-        back, off = plane.onto_plane(micrometres)
-        assert np.allclose(back, xy) and np.allclose(off, 0.0)
-
-
-@pytest.mark.slow
-def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
-    tmp_path: Path,
-) -> None:
-    with slab_job(positions=POSITIONS) as job:
-        fit_affine(job, list(POSITIONS))
-        made = elastix([job.section(SECTION), job.section("s1.png")])
-        saved = made.save(tmp_path / "batch.pkl")
-        other = tmp_path / "other.pkl"
-        other.write_bytes(b"not a batch")
-        with pytest.raises(RefusedError, match="is not saved registrations"):
-            Registrations.load(other, job)
-        back = Registrations.load(saved, job)
-        assert [p.id for p in back] == [p.id for p in made]
-        assert back[0].transform == made[0].transform
-        assert back[0].picture() is not None
-        assert job.write([adjusted(job.section("s1.png"), shift_mm=(0.1, 0.0))]).ok
-        result = job.write(list(back))
-        assert result.rows[0]["status"] == "ok"
-        assert "changed while the fit ran" in str(result.rows[1]["message"])
-
-
-def test_elastix_follows_a_sections_own_corresponding_points() -> None:
-    """Four pairs whose atlas ends lie 150 micrometres along the plane from where the true
-    placement puts them move a rigid Elastix fit that far; without them it stays put."""
-    from langslice.engines import ElastixAffineRegistration
-    from langslice.engines.blocks import moving_image
-    from langslice.engines.pixels import sample_pixels
-    from tests.registration_calls import stain
-    from tests.slab_job import place_affine
-
-    with slab_job(positions=POSITIONS) as job:
-        place_affine(job, [SECTION])
-        section = job.section(SECTION)
-        width, height = section.fixed_size
-        grid_px = np.array([[0.2, 0.3], [0.7, 0.25], [0.5, 0.8], [0.8, 0.7]]) * [width, height]
-        plane = moving_image(section, "annotation")
-        native = plane.physical_to_index(
-            section.transform_points(grid_px, src="fixed", dst="atlas_um")
-        )
-        along = np.array([150.0 / plane.spacing[0], 0.0])
-        for points, moved in ((None, np.zeros(2)), (along, along)):
-            method = ElastixAffineRegistration(transform="rigid")
-            if points is not None:
-                method = dataclasses.replace(
-                    method,
-                    fixed_points=grid_px * section.spacing_mm,
-                    moving_points=plane.index_to_physical(native + points),
-                    points_weight=50.0,
-                )
-            made = engines.register(section, method, preprocess=stain(section))
-            assert not made.failed
-            shift = (sample_pixels(made[0].map, grid_px) - native).mean(axis=0)
-            assert np.allclose(shift, moved, atol=0.5)
+        for section, beside in zip(sections, together, strict=True):
+            assert np.array_equal(engines.register(section, method)[0].matrix, beside.matrix)

@@ -1,47 +1,45 @@
-"""A section's deformation as the job keeps it: saved records and their summary.
-
-What every deformable fit and the job share, whichever engine made the field:
-the image a fit reads on the fixed image grid, a store of records cached in memory and
-saved under the section's folder, and the linear key that drops a deformation
-when its placement changes.
-"""
+"""A section's deformation as the job keeps it: saved records, their summary, and the linear key
+that drops a deformation when its placement changes."""
 
 from __future__ import annotations
 
-import re
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from enum import StrEnum
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image
 
 from langslice.core.geometry.linear_placement import digest
-from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusedError
 from langslice.core.sections import images
-from langslice.core.stack.affine import affine_fields
-from langslice.core.stack.deformable_record import DeformableRecord, displacement_in
-from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.flags import FitFlag
-from langslice.core.stack.record_build import record_from_native_map, residual_px
+from langslice.core.stack import legacy
+from langslice.core.stack.affine import placement_fields
+from langslice.core.stack.deformable_record import (
+    RECORD_FILE,
+    RECORD_VERSION,
+    DeformableRecord,
+    displacement_in,
+    read_record_json,
+)
+from langslice.core.stack.deformation import DeformationRef, FitSummary, Spread, Step
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack
-from langslice.core.workspace import Workspace
 from langslice.runtime.machine import memory_scaled
 
 if TYPE_CHECKING:
-    from langslice.core.maps.section_maps import SectionFrame
+    from langslice.core.workspace import Workspace
 
 FIT_LONG_EDGE = 1536
 """The long edge, in pixels, of the render a section image is read from for a fit."""
 CACHE_BASE = 8
 """Records a store keeps in memory per step of the machine's memory (:func:`memory_scaled`)."""
-_STORE_LOCK = threading.Lock()
+PUT_BACK = (
+    "Write the section a new deformation built on its linear placement (start='linear'), "
+    "or write it a new placement, which clears the deformation."
+)
 
 
 def linear_key(state: Stack, section: SectionRecord) -> str:
@@ -54,53 +52,42 @@ def linear_key(state: Stack, section: SectionRecord) -> str:
             "angles": [section.pitch_deg, section.yaw_deg],
             "flip": section.flip,
             "rotation_deg": section.rotation_deg,
-            "transform": affine_fields(section.transform, ("params", "calibration")),
+            "transform": placement_fields(section.transform),
         }
     )
 
 
+def applied(state: Stack, section: SectionRecord) -> DeformationRef | None:
+    """The section's deformation while it still sits on the placement it was fitted on."""
+    held = section.deformation
+    return held if held is not None and held.linear_key == linear_key(state, section) else None
+
+
 def clear_stale(state: Stack) -> list[str]:
-    """Drop every deformation whose linear placement changed; return those ids."""
+    """Drop every deformation whose linear placement changed; those sections' ids."""
     cleared: list[str] = []
     for section in state.in_order():
-        held = section.deformation
-        if held and held.linear_key != linear_key(state, section):
+        if section.deformation is not None and applied(state, section) is None:
             section.deformation = None
             cleared.append(section.id)
     return cleared
 
 
-class FitStart(StrEnum):
-    """Name what a deformation is built on (a step's ``start``)."""
-
-    LINEAR = "linear"
-    CURRENT = "current"
-
-
 def section_image(
-    ctx: Workspace,
-    record: SectionRecord,
-    name: str,
-    size: tuple[int, int],
-) -> tuple[Image.Image, Any]:
-    """``(image, identity)`` of section image *name* on the fixed image grid of *size*.
-
-    *identity* is ``{name, kind, digest}``, naming it for the record cache so a
-    fit is not reused after the image is made again. ``ValueError`` for a name
-    the section lacks.
-    """
-    from langslice.core.sections.renders import render_slice
+    ctx: Workspace, record: SectionRecord, name: str, size: tuple[int, int]
+) -> Image.Image:
+    """Section image *name* on the fixed image grid of *size*; ``ValueError`` for one the
+    section lacks."""
+    from langslice.core.sections.images import render_slice
 
     if images.kind_of(ctx, record, name) is None:
         raise ValueError(
             f"{record.id} has no section image {name!r}; its images: "
             f"{', '.join(images.image_names(ctx, record))}"
         )
-    image = render_slice(ctx, record, long_edge=FIT_LONG_EDGE, look={"image": name})
+    image = render_slice(ctx, record, long_edge=FIT_LONG_EDGE, look=images.OneImage(name))
     wanted = (int(size[0]), int(size[1]))
-    if image.size != wanted:
-        image = image.resize(wanted, Image.Resampling.BILINEAR)
-    return image, images.identity(ctx, record, name)
+    return image if image.size == wanted else image.resize(wanted, Image.Resampling.BILINEAR)
 
 
 def folder_name(key: str) -> str:
@@ -108,255 +95,120 @@ def folder_name(key: str) -> str:
     return key[:24]
 
 
-@dataclass
+def read_record(folder: Path) -> DeformableRecord:
+    """The record saved in *folder*, of this format or 0.3's; ``ValueError`` when unreadable."""
+    version = read_record_json(folder).get("version")
+    if version == RECORD_VERSION:
+        return DeformableRecord.load(folder)
+    if version == legacy.OLD_RECORD_VERSION:
+        return legacy.old_record(folder)
+    raise ValueError(
+        f"{folder / RECORD_FILE}: record format {version!r}, which this LangSlice does not "
+        f"read (it reads {RECORD_VERSION} and {legacy.OLD_RECORD_VERSION})"
+    )
+
+
 class RecordStore:
-    """Fitted records by input key (memory, most recent first) and on disk.
+    """Fitted records by key: the most recent in memory, all of them on disk in
+    ``<folder_of(section)>/<key[:24]>``. It deletes no saved record."""
 
-    On disk a record is ``<folder>/<key[:24]>``: *folder_of* gives a section's
-    folder; without it, ``<root>/<section filename>``. A record's parent is a
-    sibling folder named in its ``record.json``. The store removes no saved
-    record (the job deletes one a write replaced). A record put here is rounded to
-    the precision it is saved at, so memory and disk agree.
-    """
-
-    root: Path
-    cache: OrderedDict[str, DeformableRecord] = field(default_factory=OrderedDict)
-    folder_of: Callable[[str], Path] | None = None
+    def __init__(self, folder_of: Callable[[str], Path]) -> None:
+        self.folder_of = folder_of
+        self.cache: OrderedDict[str, DeformableRecord] = OrderedDict()
+        self._lock = threading.Lock()
 
     def directory(self, section_id: str, key: str) -> Path:
         """The folder the record of *key* for *section_id* is saved in."""
-        if self.folder_of is not None:
-            return Path(self.folder_of(section_id)) / folder_name(key)
-        name = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(section_id).name)
-        return self.root / name / folder_name(key)
+        return self.folder_of(section_id) / folder_name(key)
 
     def get(self, section_id: str, key: str) -> DeformableRecord | None:
-        """Return the record saved under *key* for *section_id*, None when none is saved.
-
-        Refused when one is saved that cannot be read (a format
-        this version does not read, its files gone).
-        """
-        record = self.cache.get(key)
-        if record is None:
-            folder = self.directory(section_id, key)
-            if (folder / "record.json").exists():
-                try:
-                    record = DeformableRecord.load(folder)
-                except ValueError as exc:
-                    raise RefusedError(
-                        f"{section_id}'s deformation cannot be read ({exc}); "
-                        "nothing was drawn or fitted from it. Write the section a "
-                        "new deformation, or a new placement, which clears it.",
-                        id=section_id,
-                    ) from exc
+        """The record saved under *key*, None when none is; refused when unreadable."""
+        with self._lock:
+            record = self.cache.get(key)
+        folder = self.directory(section_id, key)
+        if record is None and (folder / RECORD_FILE).exists():
+            try:
+                record = read_record(folder)
+            except ValueError as exc:
+                raise RefusedError(
+                    f"{section_id}'s deformation cannot be read ({exc}); nothing was drawn or "
+                    f"fitted from it. {PUT_BACK}",
+                    id=section_id,
+                ) from exc
         if record is not None:
             self.put(key, record)
         return record
 
     def put(self, key: str, record: DeformableRecord) -> None:
-        """Keep *record* in memory under *key*, rounded to storage precision when unsaved."""
-        if record.saved_as is None:
-            record.round_to_storage()
-        record.saved_as = folder_name(key)
-        with _STORE_LOCK:
+        """Keep *record* in memory under *key*."""
+        with self._lock:
             self.cache[key] = record
             self.cache.move_to_end(key)
             while len(self.cache) > memory_scaled(CACHE_BASE):
                 self.cache.popitem(last=False)
 
     def save(self, section_id: str, key: str, record: DeformableRecord) -> Path:
-        """Save *record* under *key* (parent first); keep one saved."""
+        """Save *record* under *key*, once; its folder."""
         folder = self.directory(section_id, key)
-        if not (folder / "record.json").exists():
+        if not (folder / RECORD_FILE).exists():
             record.save(folder)
-        record.saved_as = folder.name
         return folder
 
     def current(self, state: Stack, section: SectionRecord) -> DeformableRecord | None:
-        """The section's applied record, when it still sits on its placement (:func:`applied`)
-        and is saved; refused for one saved that cannot be read."""
+        """The section's applied record (:func:`applied`), when saved; refused when unreadable."""
         held = applied(state, section)
         return None if held is None else self.get(section.id, held.key)
 
     def applied_record(self, state: Stack, section: SectionRecord) -> DeformableRecord | None:
-        """:meth:`current`, but refused when the section names a record that is not saved
-        either: what an export or a point carried through the registration must not skip."""
-        record = self.current(state, section)
-        if record is None and applied(state, section) is not None:
+        """:meth:`current`, refused too when the applied record is not saved."""
+        held = applied(state, section)
+        record = None if held is None else self.get(section.id, held.key)
+        if held is not None and record is None:
             raise RefusedError(
-                f"{section.id}: its applied deformation record cannot be read",
-                id=section.id,
+                f"{section.id}: its deformation record cannot be read", id=section.id
             )
         return record
 
 
-def applied(state: Stack, section: SectionRecord) -> DeformationRef | None:
-    """The section's deformation while it still sits on the placement it was fitted on."""
-    held = section.deformation
-    if held is None or held.linear_key != linear_key(state, section):
-        return None
-    return held
+def _spread(field_mm: np.ndarray, footprint: np.ndarray) -> Spread:
+    magnitude = displacement_in(field_mm, footprint)
+    if not magnitude.size:
+        return Spread(max=0.0, median=0.0)
+    return Spread(
+        max=round(float(magnitude.max()), 3), median=round(float(np.median(magnitude)), 3)
+    )
 
 
-def summary(record: DeformableRecord, previous: DeformableRecord | None) -> dict[str, Any]:
-    """Compact numbers of a deformation: displacement over its footprint (and, with *previous*,
-    the change from it), fold fraction, and ``flags`` when it raised any, one entry per code
-    with its numbers (:func:`flag_words` puts them in a line)."""
-    footprint = record.footprint
-    magnitude = displacement_in(record.field_mm, footprint)
-    result: dict[str, Any] = {
-        "displacement_mm": {
-            "max": round(float(magnitude.max()), 3) if magnitude.size else 0.0,
-            "median": round(float(np.median(magnitude)), 3) if magnitude.size else 0.0,
-        },
-        "fold_fraction": round(float(record.diagnostics.get("fold_fraction", 0.0)), 5),
-    }
+def summary(record: DeformableRecord, previous: DeformableRecord | None) -> FitSummary:
+    """A deformation's numbers (with *previous*, the change from it too)."""
+    step = None
     if previous is not None and previous.field_mm.shape == record.field_mm.shape:
-        step = displacement_in(record.field_mm - previous.field_mm, footprint)
-        result["step_displacement_mm"] = {
-            "max": round(float(step.max()), 3) if step.size else 0.0,
-            "median": round(float(np.median(step)), 3) if step.size else 0.0,
-        }
-    flags = _flags_by_code(record.diagnostics.get("flags", []))
-    if flags:
-        result["flags"] = flags
-    return result
-
-
-def _flags_by_code(raised: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The report's flags, one entry per code: FOLDS with its fold fraction,
-    DISPLACEMENT_OUTSIZED with its max and median and their limits (mm), a region flag with its
-    regions' acronyms."""
-    found: dict[str, dict[str, Any]] = {}
-    for flag in raised:
-        code = str(flag.get("code"))
-        if code == FitFlag.FOLDS:
-            found[code] = {"code": code, "fold_fraction": round(float(flag["fold_fraction"]), 5)}
-        elif code == FitFlag.DISPLACEMENT_OUTSIZED:
-            found[code] = {
-                "code": code,
-                **{
-                    key: round(float(flag[key]), 3)
-                    for key in ("max_mm", "median_mm", "max_limit_mm", "median_limit_mm")
-                },
-            }
-        else:
-            entry = found.setdefault(code, {"code": code, "regions": []})
-            entry["regions"].append(str(flag.get("acronym") or flag.get("id")))
-    return list(found.values())
-
-
-SHOWN_REGIONS = 3
-"""Regions :func:`flag_words` names per flag; the rest are counted."""
-
-
-def flag_words(summary: Mapping[str, Any]) -> str:
-    """A deformation's flags (:func:`summary`'s ``flags``) in one short line, empty when it
-    raised none: ``FOLDS 0.4%; DISPLACEMENT_OUTSIZED max 1.20 mm; REGION_VANISHED CA1, DG``."""
-    words: dict[str, str] = {}
-    regions: dict[str, list[str]] = {}
-    for flag in summary.get("flags") or []:
-        code = str(flag.get("code"))
-        if code == FitFlag.FOLDS and flag.get("fold_fraction") is not None:
-            words[code] = f"{code} {float(flag['fold_fraction']):.1%}"
-        elif code == FitFlag.DISPLACEMENT_OUTSIZED and flag.get("max_mm") is not None:
-            words[code] = f"{code} max {float(flag['max_mm']):.2f} mm"
-        else:
-            named = regions.setdefault(code, [])
-            for region in [*(flag.get("regions") or []), flag.get("region")]:
-                if region and str(region) not in named:
-                    named.append(str(region))
-            words[code] = code
-    for code, named in regions.items():
-        shown = ", ".join(named[:SHOWN_REGIONS])
-        more = f" and {len(named) - SHOWN_REGIONS} more" if len(named) > SHOWN_REGIONS else ""
-        words[code] = f"{code} {shown}{more}" if named else code
-    return "; ".join(words.values())
-
-
-def residual_mm(frame: SectionFrame, native_xy: np.ndarray) -> np.ndarray:
-    """A full map *native_xy* (fixed image grid pixel centres to native atlas pixels) as the
-    displacement field over *frame*'s linear placement that a record stores, mm."""
-    return residual_px(frame.placement, frame.spacing_mm, native_xy) * frame.spacing_mm
+        step = _spread(record.field_mm - previous.field_mm, record.footprint)
+    return FitSummary(
+        displacement_mm=_spread(record.field_mm, record.footprint),
+        step_displacement_mm=step,
+        fold_fraction=round(record.report.fold_fraction, 5),
+        flags=record.report.flags,
+    )
 
 
 def reference(
-    *,
-    folder: Path | str,
     key: str,
     linear: str,
-    record: DeformableRecord,
-    step: JsonObject,
-    previous: DeformationRef | None,
-    numbers: JsonObject,
+    step: Step,
+    numbers: FitSummary,
+    *,
+    inverse_source: str,
+    previous: DeformationRef | None = None,
 ) -> DeformationRef:
-    """What ``SectionRecord.deformation`` holds for an applied record.
-
-    *folder* is the record's folder relative to the job folder. *step*
-    describes this step (its ``start`` is ``current`` when it builds on
-    *previous*, whose steps then come first, else ``linear``).
-    """
-    earlier: tuple[JsonObject, ...] = ()
-    if previous is not None and step.get("start") == "current":
-        earlier = previous.steps
+    """What ``SectionRecord.deformation`` holds for an applied record; a *step* that starts on
+    the ``current`` deformation (*previous*) keeps its steps and records before its own."""
+    below = previous if previous is not None and step.start == "current" else None
     return DeformationRef(
         key=key,
         linear_key=linear,
-        steps=(*earlier, step),
-        record=str(folder),
+        steps=(step,) if below is None else (*below.steps, step),
+        records=(folder_name(key),) if below is None else (folder_name(key), *below.records),
         summary=numbers,
-        inverse_source=record.inverse_source,
+        inverse_source=inverse_source,
     )
-
-
-def record_from_map(
-    ctx: Workspace,
-    frame: SectionFrame,
-    native_xy: np.ndarray,
-    *,
-    method: str,
-    provenance: dict[str, Any],
-    native_parameters: dict[str, Any] | None = None,
-    engine_version: str = "",
-    inverse_xy: np.ndarray | None = None,
-    base_field_mm: np.ndarray | None = None,
-    damage: np.ndarray | None = None,
-) -> DeformableRecord:
-    """A deformation made elsewhere as an applied record on the fixed image grid of *frame*.
-
-    *native_xy* ``(H, W, 2)`` is the full map from the fixed image grid's pixel
-    centres to native atlas-plane pixels (``(W, H)`` is ``frame.fixed_size``),
-    stored as the residual over the frame's linear placement. The record's
-    engine is *method*, with *native_parameters* (what the engine ran at, in
-    its own units) and *engine_version*; its provenance is *provenance* with
-    the section's linear frame. *inverse_xy*, *base_field_mm* and *damage* are as
-    :func:`~langslice.core.stack.record_build.record_from_native_map` takes them.
-    """
-    outcome = record_from_native_map(
-        ctx.atlas,
-        frame.placement,
-        frame.spacing_mm,
-        native_xy,
-        engine=method,
-        native_parameters=native_parameters,
-        engine_version=engine_version,
-        inverse_xy=inverse_xy,
-        base_field_mm=base_field_mm,
-        damage=damage,
-    )
-    outcome.provenance = {
-        **provenance,
-        "section_id": frame.section_id,
-        "linear_frame": {
-            "file_size": list(frame.file_size),
-            "fit_size": list(frame.fixed_size),
-            "fit_mm_per_px": frame.spacing_mm,
-            "file_um_per_px": frame.file_um_per_px,
-            "calibration_source": frame.calibration_source,
-            "rotation_deg": frame.rotation_deg,
-            "flip": frame.flip,
-            "section_to_plane": frame.placement.section_to_plane.matrix.tolist(),
-            "frame": "the oriented fit grid; not acquisition pixels",
-        },
-    }
-    return outcome

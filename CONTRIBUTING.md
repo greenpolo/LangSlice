@@ -45,17 +45,17 @@ uv run python -m langslice version
 
 `pytest` runs in about a minute on six workers (`-n 6`): jobs on a slab of the
 Allen atlas kept in the repository, the state records, the import graph, the
-comment and waiver rule (`tests/repo/test_no_comments_or_waivers.py`), and the
-Markdown file kinds. The tests that fit an engine or search on the GPU are
-marked `slow` and left out, one registration from start to export
-(`tests/verbs/test_every_tool.py`) among them; `uv run python -m pytest -m slow`
+comment and waiver rule (`tests/repo/test_no_comments_or_waivers.py`), the
+Markdown file kinds and one registration from start to export
+(`tests/verbs/test_every_tool.py`). The tests that fit an engine or search on
+the GPU are marked `slow` and left out; `uv run python -m pytest -m slow`
 runs them. A change to pictures is judged by running a real brain and looking
 at the pictures.
 
 ## The style
 
 The code style is in `AGENTS.md` ("Rules that hold in the code"). ruff (100
-columns), basedpyright (standard mode) and import-linter check what a program
+columns), basedpyright (strict mode) and import-linter check what a program
 can decide, with no baseline and no waiver: a finding is fixed in the code.
 
 ## Pull requests

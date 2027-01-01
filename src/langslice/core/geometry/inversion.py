@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from langslice.runtime.slots import gpu_turn
+
+if TYPE_CHECKING:
+    from torch import Tensor
 
 
 @dataclass(frozen=True)
@@ -25,20 +28,12 @@ class FixedPoint:
 FIXED_POINT = FixedPoint()
 
 
-def invert_normalized(displacement: Any, guess: Any, size: tuple[int, int]) -> Any:
-    """The inverse of *displacement*, a torch ``(1, H, W, 2)`` field in
-    ``grid_sample``'s normalized units (``align_corners=True``) on a grid of
-    *size* ``(width, height)``, from *guess* (same shape and device).
-
-    A pixel's inverse depends on no other pixel's, so one that a step leaves as it was keeps that
-    value to the end: every :attr:`FixedPoint.settle_every` steps the settled pixels are set aside
-    and the iteration goes on with the rest. Where the field folds, a few pixels never settle and
-    the iteration runs to its last step for them alone. (A settled pixel's step may still be a
-    little over the tolerance, too small to change its value; the iteration then runs to its last
-    step, as it would with every pixel in it.)
-    """
+def invert_normalized(displacement: Tensor, guess: Tensor, size: tuple[int, int]) -> Tensor:
+    """The inverse of *displacement*, a torch ``(1, H, W, 2)`` field in ``grid_sample``'s
+    normalized units on a grid of *size*, from *guess*. Every ``settle_every`` steps the pixels
+    a step left unchanged are set aside (a pixel's inverse depends on no other's)."""
     import torch
-    import torch.nn.functional as F
+    from torch.nn import functional
 
     width, height = size
     to_px = torch.tensor(
@@ -50,8 +45,8 @@ def invert_normalized(displacement: Any, guess: Any, size: tuple[int, int]) -> A
     eye = torch.eye(2, 3, dtype=u.dtype, device=u.device)[None]
     inverse = guess.reshape(-1, 2).clone()
     with torch.no_grad():
-        base = F.affine_grid(eye, list(u.shape), align_corners=True).reshape(-1, 2)
-        v, moving = inverse, None
+        base = functional.affine_grid(eye, list(u.shape), align_corners=True).reshape(-1, 2)
+        v, moving = inverse, torch.arange(len(inverse), device=inverse.device)
         settled = True
         for count in range(1, FIXED_POINT.max_iterations + 1):
             step = FIXED_POINT.relaxation * (-_read(u, base + v) - v)
@@ -65,36 +60,24 @@ def invert_normalized(displacement: Any, guess: Any, size: tuple[int, int]) -> A
             if int(unsettled.sum()) in (0, len(v)):
                 continue
             settled = settled and float(step_px[~unsettled].max()) < FIXED_POINT.tolerance_px
-            inverse = _put(inverse, moving, v)
+            inverse[moving] = v
             kept = unsettled.nonzero()[:, 0]
-            moving = kept if moving is None else moving[kept]
-            base, v = base[kept], v[kept]
-        inverse = _put(inverse, moving, v)
+            moving, base, v = moving[kept], base[kept], v[kept]
+        inverse[moving] = v
     return inverse.reshape(guess.shape)
 
 
-def _put(inverse: Any, moving: Any, v: Any) -> Any:
-    """*inverse* with the pixels *moving* (None: all of them) at *v*."""
-    if moving is None:
-        return v
-    inverse[moving] = v
-    return inverse
-
-
-def _read(u: Any, points: Any) -> Any:
-    """The ``(1, 2, H, W)`` field *u* read bilinearly at *points* ``(n, 2)``, as ``(n, 2)``.
-
-    On the CPU the points go as one batch per torch thread: ``grid_sample`` runs one image's
-    points on one thread there.
-    """
+def _read(u: Tensor, points: Tensor) -> Tensor:
+    """The ``(1, 2, H, W)`` field *u* read bilinearly at *points* ``(n, 2)``, one batch per
+    torch thread on the CPU (``grid_sample`` runs one image on one thread there)."""
     import torch
-    import torch.nn.functional as F
+    from torch.nn import functional
 
     count = len(points)
     batches = max(1, min(torch.get_num_threads(), count)) if u.device.type == "cpu" else 1
     per = -(-count // batches)
-    grid = F.pad(points, (0, 0, 0, per * batches - count)).reshape(batches, 1, per, 2)
-    read = F.grid_sample(
+    grid = functional.pad(points, (0, 0, 0, per * batches - count)).reshape(batches, 1, per, 2)
+    read = functional.grid_sample(
         u.expand(batches, -1, -1, -1),
         grid,
         mode="bilinear",

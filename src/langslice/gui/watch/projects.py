@@ -19,7 +19,7 @@ from langslice.job.folder.recent import read, remember_project
 from langslice.job.project import (
     PROJECT_SETTINGS,
     Project,
-    StaleProject,
+    StaleProjectError,
     brain_folder,
     new_project,
     problems,
@@ -210,9 +210,9 @@ class ProjectWatch:
         """Apply *edit* to the project as its file holds it now and write the result.
 
         The change is the window's own, so it is not marked. When the main agent wrote the file in
-        between (:class:`StaleProject`), the edit is applied again, up to :data:`WRITE_TRIES` times.
-        ``FileNotFoundError`` when the file holds no readable project, :class:`StaleProject` when
-        it kept changing; what *edit* raises passes through.
+        between (:class:`StaleProjectError`), the edit is applied again, up to
+        :data:`WRITE_TRIES` times. ``FileNotFoundError`` when the file holds no readable project,
+        :class:`StaleProjectError` when it kept changing; what *edit* raises passes through.
         """
         with self.lock:
             for _ in range(WRITE_TRIES):
@@ -221,12 +221,12 @@ class ProjectWatch:
                     raise FileNotFoundError(self.error or f"{self.folder} holds no project")
                 try:
                     written = write_project(self.folder, edit(self.project))
-                except StaleProject:
+                except StaleProjectError:
                     continue
                 self._mine = written
                 self._reread(force=True)
                 return written
-            raise StaleProject(f"{project_file(self.folder)} kept changing; try again.")
+            raise StaleProjectError(f"{project_file(self.folder)} kept changing; try again.")
 
     def convert(
         self,

@@ -4,31 +4,27 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
+import numpy.typing as npt
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane, build_rotation_matrix, plane_axes
-from langslice.core.geometry.affine import (
-    decompose_affine,
-    normalized_affine,
-    orientation_matrix,
-    pixel_center_map,
-)
-from langslice.core.geometry.linear_placement import linear_placement_matrix
-from langslice.core.maps.section_maps import (
-    SWAP,
-    RenderSizes,
-)
-from langslice.core.pictures.canvas import canvas_geometry
+from langslice.core.geometry.affine import decompose_affine, orientation_matrix, turned
+from langslice.core.geometry.linear_placement import Anchoring, anchoring_of, plane_px_per_mm
+from langslice.core.maps.section_maps import SWAP, physical_of
 from langslice.core.space import Plane, atlas_space_context
+from langslice.core.stack.affine import PhysicalAffine
 from langslice.core.stack.section import ROTATIONS
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 ANGLE_EPSILON_DEG = 1e-6
 MAX_TILT_DEG = 45.0
 
 
-def implied_pixel_size_um(pixel_to_atlas_um: Any) -> float:
+def implied_pixel_size_um(pixel_to_atlas_um: npt.ArrayLike) -> float:
     """Micrometres per pixel the map implies: the square root of the atlas area
     one pixel covers.
     """
@@ -36,15 +32,14 @@ def implied_pixel_size_um(pixel_to_atlas_um: Any) -> float:
     return float(math.sqrt(np.linalg.norm(np.cross(matrix[:, 0], matrix[:, 1]))))
 
 
-def plane_angles(normal: np.ndarray, atlas: Any, plane: Plane) -> tuple[float, float]:
+def plane_angles(normal: np.ndarray, atlas: BrainAtlas, plane: Plane) -> tuple[float, float]:
     """``(pitch_deg, yaw_deg)`` of the plane whose PHYSICAL normal (atlas axis
     order) is *normal*: the inverse of the basis
     :func:`langslice.core.atlas.planes.build_rotation_matrix` builds.
     ``ValueError`` beyond :data:`MAX_TILT_DEG`.
     """
     normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
-    unit = np.asarray(normal, dtype=np.float64)
-    unit = unit / np.linalg.norm(unit)
+    unit = np.asarray(normal, dtype=np.float64) / np.linalg.norm(normal)
     if unit[normal_axis] < 0:
         unit = -unit
     tilt = math.degrees(math.acos(min(1.0, float(unit[normal_axis]))))
@@ -67,196 +62,102 @@ def plane_angles(normal: np.ndarray, atlas: Any, plane: Plane) -> tuple[float, f
     return pitch, yaw
 
 
-def plane_position_mm(origin_um: np.ndarray, normal: np.ndarray, atlas: Any, plane: Plane) -> float:
-    """The position (atlas-native mm along the normal axis) at which the plane
-    through *origin_um* with physical *normal* crosses the volume's in-plane
-    centre.
-    """
-    normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
-    context = atlas_space_context(atlas)
-    res = np.asarray(context.resolution_um, dtype=np.float64)
-    shape = context.shape
-    n = np.asarray(normal, dtype=np.float64)
-    centre = (
-        n[row_axis] * (shape[row_axis] - 1) / 2.0 * res[row_axis]
-        + n[col_axis] * (shape[col_axis] - 1) / 2.0 * res[col_axis]
-    )
-    along = (float(n @ np.asarray(origin_um, dtype=np.float64)) - centre) / n[normal_axis]
-    return along / 1000.0
-
-
 @dataclass(frozen=True)
 class RecoveredPlacement:
-    """One section's placement in LangSlice's terms.
-
-    ``plane`` is where it cuts the atlas, ``rotation_deg`` and ``flip`` its
-    orientation; ``params`` are the six normalized numbers on the oriented
-    render the section is drawn at, at ``render_um_per_px`` (``file_um_per_px``
-    times the render's shrink): stored with that calibration they reproduce the
-    map. ``out_of_plane_um`` is the largest distance, over the image's four
-    corners, between the given map and the plane LangSlice draws (what was
-    projected away on a plane the caller fixed); ``in_plane_error_px`` the
-    largest in-plane disagreement at the corners after the round trip, in file
-    pixels. ``render_size`` is the oriented render's ``(width, height)``.
-    """
+    """One section's placement in LangSlice's terms: the ``plane`` it cuts the atlas at, its
+    orientation (``rotation_deg``, ``flip``) and its ``transform`` (the anchoring with its
+    affine parameters); ``out_of_plane_um`` is the largest distance, over the image's four
+    corners, between the given map and the plane LangSlice draws (what was projected away on a
+    plane the caller fixed)."""
 
     plane: SlicePlane
     rotation_deg: int
     flip: bool
-    params: tuple[float, float, float, float, float, float]
-    file_um_per_px: float
-    render_um_per_px: float
+    fraction_to_plane_mm: Anchoring
+    physical: PhysicalAffine
     out_of_plane_um: float
-    in_plane_error_px: float
-    render_size: tuple[int, int]
-
-    def in_plane(self) -> dict[str, Any]:
-        """The six numbers read as rotation, scales, shear and whether they
-        mirror, on the render's pixel frame
-        (:func:`langslice.core.geometry.affine.decompose_affine`).
-        """
-        return decompose_affine(list(self.params), self.render_size)
-
-    def physical(self) -> dict[str, Any]:
-        """The six numbers as the affine parameters every stored transform carries
-        (:func:`langslice.core.geometry.calibration.physical_params`, rounded
-        as it rounds), on the oriented render at ``render_um_per_px``.
-        """
-        from langslice.core.geometry.affine import denormalized_affine
-        from langslice.core.geometry.calibration import physical_params
-
-        width, height = self.render_size
-        matrix = denormalized_affine(self.params, self.render_size)
-        return {
-            **physical_params(
-                matrix, pivot=(width / 2.0, height / 2.0), um_per_px=self.render_um_per_px
-            ),
-            "pivot": [0.5, 0.5],
-        }
 
 
 def placement_from_pixel_map(
-    pixel_to_atlas_um: Any,
+    pixel_to_atlas_um: npt.ArrayLike,
     *,
-    atlas: Any,
+    atlas: BrainAtlas,
     plane: Plane,
-    sizes: RenderSizes,
+    file_size: tuple[int, int],
     file_um_per_px: float,
     orientation: tuple[int, bool] | None = None,
     at: tuple[float, float, float] | None = None,
 ) -> RecoveredPlacement:
-    """LangSlice's placement of a section whose image file's pixel ``[row, col,
-    1]`` (centres at integers) maps to atlas micrometres by the 3x3
-    *pixel_to_atlas_um*.
+    """LangSlice's placement of a section whose image file (of *file_size*) has its pixel
+    ``[row, col, 1]`` (centres at integers) at the atlas micrometres the 3x3
+    *pixel_to_atlas_um* gives, its affine parameters read at *file_um_per_px*.
 
-    *sizes* is how the job draws the file
-    (:func:`langslice.core.maps.section_maps.render_sizes`), *file_um_per_px*
-    the pixel size the job maps it at. *orientation* ``(rotation_deg, flip)``
-    fixes the quarter turn and flip; None chooses them: of the eight, the one
-    whose six numbers are unmirrored and turn least (``|rotation| <= 45``
-    degrees; on an exact tie the smaller quarter turn, unflipped first).
-    ``ValueError`` for a degenerate map, a plane of another orientation, or a
-    flat plane whose position is outside the volume.
-
-    *at* ``(position_mm, pitch_deg, yaw_deg)`` fixes the plane the section is
-    drawn on instead of the map's own: the in-plane numbers are then the map
-    projected onto that plane (least squares), and ``out_of_plane_um`` says how
-    far the given map lies from it.
+    *orientation* ``(rotation_deg, flip)`` fixes the quarter turn and flip; None chooses them:
+    of the eight, the one that does not mirror and turns least (on an exact tie the smaller
+    quarter turn, unflipped first). *at* ``(position_mm, pitch_deg, yaw_deg)`` fixes the plane
+    instead of the map's own, the map then projected onto it (least squares). ``ValueError``
+    for a degenerate map, a plane of another orientation, or a flat plane outside the volume.
     """
     matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
     if matrix.shape != (3, 3) or not np.isfinite(matrix).all():
         raise ValueError("pixel_to_atlas_um must be a finite 3x3 matrix")
     if not np.isfinite(file_um_per_px) or file_um_per_px <= 0:
         raise ValueError("the pixel size must be finite and positive")
-    normal = np.cross(matrix[:, 0], matrix[:, 1])
-    if np.linalg.norm(normal) <= 1e-12 * max(1.0, float(np.abs(matrix[:, :2]).max()) ** 2):
-        raise ValueError("the map is degenerate (its image axes are parallel)")
-    if at is None:
-        pitch, yaw = plane_angles(normal, atlas, plane)
-    else:
-        pitch, yaw = float(at[1]), float(at[2])
-    normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
-    exact_normal = build_rotation_matrix(pitch, yaw, row_axis=row_axis, col_axis=col_axis)[
-        :, normal_axis
-    ]
-    position = (
-        plane_position_mm(matrix[:, 2], exact_normal, atlas, plane) if at is None else float(at[0])
-    )
-    native_to_um = AtlasPlanes.at(atlas, plane, position, pitch, yaw).pixel_to_um("row_col")
-
-    basis = native_to_um[:, :2]
-    pinv = np.linalg.pinv(basis)
-    linear = pinv @ matrix[:, :2]
-    offset = pinv @ (matrix[:, 2] - native_to_um[:, 2])
-    file_to_native_rc = np.array(
-        [[*linear[0], offset[0]], [*linear[1], offset[1]], [0.0, 0.0, 1.0]]
-    )
-    width, height = sizes.file_size
-    corners = np.array(
-        [
-            [-0.5, -0.5, 1.0],
-            [-0.5, width - 0.5, 1.0],
-            [height - 0.5, -0.5, 1.0],
-            [height - 0.5, width - 0.5, 1.0],
-        ]
-    ).T
+    cut, exact_normal = _cut_plane(matrix, atlas, plane, at)
+    planes = AtlasPlanes.at(atlas, plane, cut.position_mm, cut.pitch_deg, cut.yaw_deg)
+    native_to_um = planes.pixel_to_um()[:, [1, 0, 2]]
+    pinv = np.linalg.pinv(native_to_um[:, :2])
+    shift = pinv @ (matrix[:, 2] - native_to_um[:, 2])
+    file_to_native_rc = np.vstack([np.column_stack([pinv @ matrix[:, :2], shift]), [0, 0, 1]])
+    edges = ((-0.5, file_size[1] - 0.5), (-0.5, file_size[0] - 0.5))
+    corners = np.array([[row, col, 1.0] for row in edges[0] for col in edges[1]]).T
     drawn = native_to_um @ file_to_native_rc @ corners
-    given = matrix @ corners
-    out_of_plane = float(np.abs(exact_normal @ (given - drawn)).max())
-
-    file_to_native = SWAP @ file_to_native_rc @ SWAP
-    unturned = (int(sizes.unturned_render[0]), int(sizes.unturned_render[1]))
-    render_um = float(file_um_per_px) * float(sizes.render_scale)
-    file_to_unturned = pixel_center_map(sizes.file_size, unturned)
-    geometries: dict[tuple[int, int], Any] = {}
-
-    def candidate(rotation: int, flip: bool) -> tuple[np.ndarray, tuple[int, int], Any]:
-        render_size = (unturned[1], unturned[0]) if rotation % 180 == 90 else unturned
-        if render_size not in geometries:
-            geometries[render_size] = canvas_geometry(
-                render_size, render_um, atlas, position, plane, pitch, yaw
-            )
-        geometry = geometries[render_size]
-        plane_to_frame = geometry.plane_to_section_frame()
-        file_to_render = orientation_matrix(unturned, rotation, flip) @ file_to_unturned
-        plane_to_render = file_to_render @ np.linalg.inv(file_to_native)
-        return plane_to_frame @ np.linalg.inv(plane_to_render), render_size, geometry
-
-    if orientation is not None:
+    out_of_plane = float(np.abs(exact_normal @ (matrix @ corners - drawn)).max())
+    file_to_mm = np.linalg.inv(plane_px_per_mm(planes)) @ SWAP @ file_to_native_rc @ SWAP
+    turns = [(rotation, flip) for flip in (False, True) for rotation in ROTATIONS]
+    oriented = {
+        turn: file_to_mm @ np.linalg.inv(orientation_matrix(file_size, turn[0], flip=turn[1]))
+        for turn in turns
+    }
+    if orientation is None:
+        parts = {turn: decompose_affine(oriented[turn][:2]) for turn in turns}
+        rotation, flip = min(
+            turns, key=lambda turn: (parts[turn].mirrored, abs(parts[turn].rotation_deg), turn)
+        )
+    else:
         rotation, flip = int(orientation[0]) % 360, bool(orientation[1])
         if rotation not in ROTATIONS:
             raise ValueError(f"rotation_deg must be one of {list(ROTATIONS)}")
-        chosen = (rotation, flip)
-    else:
-        scored = []
-        for flip in (False, True):
-            for rotation in ROTATIONS:
-                placed, render_size, _geometry = candidate(rotation, flip)
-                parts = decompose_affine(normalized_affine(placed[:2], render_size), render_size)
-                scored.append(
-                    (bool(parts["mirrored"]), abs(float(parts["rotation_deg"])), rotation, flip)
-                )
-        _mirrored, _turn, rotation, flip = min(scored)
-        chosen = (rotation, flip)
-    placed, render_size, _geometry = candidate(*chosen)
-    a, b, tx, c, d, ty = normalized_affine(placed[:2], render_size)
-    params = (a, b, tx, c, d, ty)
-
-    plane_to_render, _ = linear_placement_matrix(
-        render_size, render_um, atlas, position, plane, pitch, yaw, params
-    )
-    file_to_render = orientation_matrix(unturned, chosen[0], chosen[1]) @ file_to_unturned
-    back = SWAP @ np.linalg.inv(plane_to_render) @ file_to_render @ SWAP
-    in_plane_error = float(np.abs(back @ corners - file_to_native_rc @ corners).max())
-    native_px_in_file = float(np.sqrt(abs(np.linalg.det(np.linalg.inv(linear)))))
+    shown = turned(file_size, rotation)
+    anchoring = anchoring_of(plane_px_per_mm(planes) @ oriented[rotation, flip], shown, planes)
     return RecoveredPlacement(
-        plane=SlicePlane(float(position), float(pitch), float(yaw)),
-        rotation_deg=int(chosen[0]),
-        flip=bool(chosen[1]),
-        params=params,
-        file_um_per_px=float(file_um_per_px),
-        render_um_per_px=render_um,
+        plane=cut,
+        rotation_deg=rotation,
+        flip=flip,
+        fraction_to_plane_mm=anchoring,
+        physical=physical_of(anchoring, shown, file_um_per_px / 1000.0, planes),
         out_of_plane_um=out_of_plane,
-        in_plane_error_px=in_plane_error * native_px_in_file,
-        render_size=(int(render_size[0]), int(render_size[1])),
     )
+
+
+def _cut_plane(
+    matrix: np.ndarray, atlas: BrainAtlas, plane: Plane, at: tuple[float, float, float] | None
+) -> tuple[SlicePlane, np.ndarray]:
+    """The plane *matrix* (pixel to atlas micrometres) lies in, or the fixed plane *at*, and its
+    physical normal; the position is where the plane crosses the volume's in-plane centre."""
+    normal = np.cross(matrix[:, 0], matrix[:, 1])
+    if np.linalg.norm(normal) <= 1e-12 * max(1.0, float(np.abs(matrix[:, :2]).max()) ** 2):
+        raise ValueError("the map is degenerate (its image axes are parallel)")
+    pitch, yaw = plane_angles(normal, atlas, plane) if at is None else (float(at[1]), float(at[2]))
+    normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
+    rotation = build_rotation_matrix(pitch, yaw, row_axis=row_axis, col_axis=col_axis)
+    exact_normal = rotation[:, normal_axis]
+    if at is not None:
+        return SlicePlane(float(at[0]), pitch, yaw), exact_normal
+    context = atlas_space_context(atlas)
+    middle_um = [
+        (context.shape[axis] - 1) / 2.0 * context.resolution_um[axis] for axis in (0, 1, 2)
+    ]
+    centre = sum(exact_normal[axis] * middle_um[axis] for axis in (row_axis, col_axis))
+    along_um = (float(exact_normal @ matrix[:, 2]) - centre) / exact_normal[normal_axis]
+    return SlicePlane(along_um / 1000.0, pitch, yaw), exact_normal

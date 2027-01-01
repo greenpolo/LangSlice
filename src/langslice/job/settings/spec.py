@@ -4,192 +4,76 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Callable, Mapping, Sequence
-from typing import Annotated, Any, Literal, cast, get_args
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Annotated, Literal, cast, get_args
 
 from pydantic import (
+    AllowInfNan,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
+    Discriminator,
     Field,
-    SerializerFunctionWrapHandler,
+    JsonValue,
+    StrictBool,
+    Tag,
     ValidationError,
     field_validator,
-    model_serializer,
     model_validator,
 )
+from pydantic import Strict as StrictValue
+from typing_extensions import TypedDict, Unpack
 
 from langslice.core.atlas.regions import UNSIDED_PLANE, split_side
 from langslice.core.sections.cells import cell_channels
 from langslice.core.space import Plane, as_plane
+from langslice.core.stack.affine import StoredAffine
 from langslice.core.workspace import ImageSettings
 
 Task = Literal["position", "transform", "nonlinear"]
-ImageResolution = Literal["low", "medium", "high", "auto"]
-RETIRED_SETTINGS = frozenset({"model", "reasoning", "debrief", "preprocess", "nonlinear"})
-"""Settings an older ``job.json`` may hold that no longer exist: the built-in agent's, the
-choice of an enhanced opening image and the nonlinear task's notes."""
-RETIRED_TASK_SETTINGS: dict[str, frozenset[str]] = {
-    "position": frozenset({"playbook", "notes"}),
-    "transform": frozenset({"notes"}),
-}
-"""Settings of a task an older ``job.json`` may hold that no longer exist: the positioning
-playbook and each task's notes."""
-
-ALL_TASKS: tuple[Task, ...] = get_args(Task)
-
-DEFAULT_ATLAS = "allen_mouse_25um"
-
-ANGLE_KEYS: tuple[str, ...] = ("pitch", "yaw")
-
-NO_TRANSFORM = "A written affine transform is required: give the section a transform first"
-
-
-NO_TRANSFORM_LINEAR_OFF = (
-    "A written affine transform is required, and Linear is off for this job, "
-    "so nothing here writes one. Supply the in-plane transforms with the job "
-    "(inputs.transforms), or "
-    "switch Linear on (task transform) and write the section's transform first."
+RETIRED_SETTINGS = frozenset(
+    {"model", "reasoning", "debrief", "preprocess", "nonlinear", "transform", "force_view"}
+    | {"image_resolution"}
 )
-"""What a fit says of a section with no written transform when Linear is off."""
+"""Settings an older ``job.json`` may hold that no longer exist, read past."""
+RETIRED_TASK_SETTINGS: dict[str, frozenset[str]] = {"position": frozenset({"playbook", "notes"})}
+ALL_TASKS: tuple[Task, ...] = get_args(Task)
+DEFAULT_ATLAS = "allen_mouse_25um"
+NO_TRANSFORM = "A written affine transform is required: give the section a transform first"
+NO_TRANSFORM_LINEAR_OFF = (
+    "A written affine transform is required, and Linear is off for this job, so nothing here "
+    "writes one. Supply the in-plane transforms with the job (inputs.transforms), or switch "
+    "Linear on (task transform) and write the section's transform first."
+)
+AFFINE_NUMBERS = 6
+REGISTRATION_SUPPLIES = ("positions", "transforms", "angles", "orientation")
+"""The inputs a registration file supplies for every section."""
+
+Finite = Annotated[float, StrictValue(), AllowInfNan(allow_inf_nan=False)]
+Micrometres = Annotated[float, StrictValue(), AllowInfNan(allow_inf_nan=False), Field(gt=0)]
 
 
-def _degrees(value: Any, where: str) -> float:
-    if isinstance(value, (bool, dict, list, tuple)) or value is None:
-        raise ValueError(f"{where} must be a number of degrees; got {value!r}")
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        raise ValueError(f"{where} must be a number of degrees; got {value!r}") from None
-    if not math.isfinite(number):
-        raise ValueError(f"{where} must be finite; got {value!r}")
-    return number
-
-
-def _angle_pair(value: dict[str, Any], where: str) -> tuple[float, float]:
-    strange = sorted(str(key) for key in value if key not in ANGLE_KEYS)
-    if strange:
-        raise ValueError(f"{where} takes only pitch and yaw; got {strange}")
-    pitch, yaw = (_degrees(value.get(key, 0.0), f"{where}.{key}") for key in ANGLE_KEYS)
-    return pitch, yaw
-
-
-def supplied_angles(
-    value: Any,
-) -> tuple[tuple[float, float] | None, dict[str, tuple[float, float]]]:
-    """``inputs.angles`` read: ``(stack, per_section)``.
-
-    Stack-wide, ``{"pitch": deg, "yaw": deg}``: every section
-    gets that plane, returned as ``((pitch, yaw), {})``. Per section,
-    ``{filename: {"pitch": deg, "yaw": deg}, ...}``: returned as
-    ``(None, {filename: (pitch, yaw)})``; a section it does not name keeps the flat plane. A
-    missing part is 0. A mapping that mixes the two forms is refused, as are other keys in an
-    angle and non-finite or non-numeric degrees (``ValueError``). Empty or None: ``(None, {})``.
-    """
-    if value is None or value == {}:
-        return None, {}
-    if not isinstance(value, dict):
-        raise ValueError(
-            "inputs.angles must be {pitch, yaw} for the whole stack, or "
-            "{filename: {pitch, yaw}} per section"
-        )
-    nested = [key for key, item in value.items() if isinstance(item, dict)]
-    if not nested:
-        return _angle_pair(value, "inputs.angles"), {}
-    if len(nested) != len(value):
-        flat = sorted(str(key) for key in value if key not in nested)
-        raise ValueError(
-            f"inputs.angles mixes the stack-wide form ({flat}) with per-section "
-            "entries; give either {pitch, yaw} for the whole stack or "
-            "{filename: {pitch, yaw}} for each section"
-        )
-    return None, {
-        str(name): _angle_pair(item, f"inputs.angles[{name!r}]") for name, item in value.items()
-    }
-
-
-def _micrometres(value: Any, where: str) -> float:
-    try:
-        um = float(value)
-    except (TypeError, ValueError):
-        raise ValueError(f"{where} must be micrometres per pixel; got {value!r}") from None
-    if not math.isfinite(um) or um <= 0:
-        raise ValueError(f"{where} must be a positive, finite µm per pixel; got {value!r}")
-    return um
-
-
-def supplied_pixel_sizes(value: Any) -> tuple[float | None, dict[str, float]]:
-    """``inputs.pixel_size_um`` read: ``(stack, per_section)``."""
-    if value is None or value == {}:
-        return None, {}
-    if isinstance(value, dict):
-        return None, {
-            str(name): _micrometres(um, f"inputs.pixel_size_um[{name!r}]")
-            for name, um in value.items()
-        }
-    return _micrometres(value, "inputs.pixel_size_um"), {}
-
-
-def supplied_damaged_regions(value: object, plane: str) -> dict[str, list[str]]:
-    """Read ``inputs.damaged_regions``: ``{filename: [region entry, ...]}``.
-
-    The host's damage marks per section: atlas region acronyms or ids, each optionally one
-    hemisphere of the animal (``"root:right"``), as ``mark_damage`` takes them. The atlas checks
-    the names when the job opens; here the shape and the sides. *plane* is the job's plane: a
-    side on a sagittal job is refused. ``ValueError`` for another shape, an unknown side, or a
-    side on a sagittal job.
-    """
-    if value is None or value == {}:
-        return {}
-    shape = "inputs.damaged_regions must be {filename: [region, ...]}"
-    if not isinstance(value, dict):
-        raise ValueError(shape)
-    marks: dict[str, list[str]] = {}
-    entries = cast("dict[object, object]", value)
-    for name, regions in entries.items():
-        if not isinstance(regions, (list, tuple)):
-            raise ValueError(shape)
-        listed = [str(entry) for entry in cast("list[object]", regions)]
-        sides = [split_side(entry)[1] for entry in listed]
-        one_sided = any(side is not None for side in sides)
-        if plane == UNSIDED_PLANE and one_sided:
-            raise ValueError(
-                f"inputs.damaged_regions[{name!r}]: a sagittal section lies "
-                "within one hemisphere, so a region cannot be limited to one "
-                "side"
-            )
-        marks[str(name)] = listed
-    return marks
+def absolute_path(path: str | os.PathLike[str]) -> str:
+    """*path* made absolute and normalized, ``~`` expanded."""
+    return os.path.normpath(Path(path).expanduser().absolute())
 
 
 class Strict(BaseModel):
-    """What every model of the settings shares: no unknown key, no change
-    after it is made, and a value of the type it is declared as."""
+    """What every model of the settings shares: no unknown key, no change after it is made, and
+    a value of the type it is declared as."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
 class PositionSpec(Strict):
-    """Settings of the ``position`` task; the cutting protocol rides along."""
+    """The cutting protocol, in microns: known ``thickness_um`` and ``interval_um`` (the
+    spacing of the initial positions; omitted, they spread over the atlas) and the first
+    section's initial ``start_mm`` (omitted: the stack is centred in the atlas)."""
 
-    thickness_um: Annotated[
-        int | None,
-        Field(gt=0, description="Known section thickness in microns; omit if unknown"),
-    ] = None
-    interval_um: Annotated[
-        int | None,
-        Field(
-            gt=0,
-            description="Known section interval in microns: the spacing of the "
-            "sections' initial positions; omit to spread them over the atlas",
-        ),
-    ] = None
-    start_mm: Annotated[
-        int | float | None,
-        Field(
-            description="The first section's initial atlas position in mm; omit to "
-            "centre the stack in the atlas"
-        ),
-    ] = None
+    thickness_um: Annotated[int | None, Field(gt=0)] = None
+    interval_um: Annotated[int | None, Field(gt=0)] = None
+    start_mm: int | float | None = None
 
     @field_validator("start_mm")
     @classmethod
@@ -199,450 +83,325 @@ class PositionSpec(Strict):
         return value
 
 
-class TransformSpec(Strict):
-    """Settings of the ``transform`` task."""
+class Angles(Strict):
+    """Cutting angles in degrees; a part left out is 0."""
 
-    hemisphere_cue: Annotated[
-        str,
-        Field(description="What marks a hemisphere in these sections (a notch, an injection...)"),
-    ] = ""
-    angles: Annotated[
-        bool,
-        Field(description="Let the agent set the cutting angles"),
-    ] = False
+    pitch: Finite = 0.0
+    yaw: Finite = 0.0
 
 
-class Inputs(Strict):
-    """What a host already knows per section, the keys of ``JobSpec.inputs``.
-
-    The spec keeps the mapping as given; this model says which keys exist,
-    what each is and how the commands take it.
-    """
-
-    order: Annotated[
-        Any,
-        Field(description="Host-supplied order: a JSON file path or inline JSON list of filenames"),
-    ] = None
-    positions: Annotated[
-        Any,
-        Field(
-            description="Host-supplied positions: a JSON file path or inline JSON mapping "
-            "filename -> mm"
-        ),
-    ] = None
-    angles: Annotated[
-        Any,
-        Field(
-            description="Host-given cutting angles: {pitch, yaw} degrees for the whole stack "
-            "or {filename: {pitch, yaw}} per section"
-        ),
-    ] = None
-    orientation: Annotated[
-        Any,
-        Field(
-            description="Host-supplied orientation: JSON file or inline mapping of "
-            'filenames to {"flip": true|false, "rotation_deg": 0|90|180|270}'
-        ),
-    ] = None
-    transforms: Annotated[
-        Any,
-        Field(
-            description="Host-supplied calibrated linear transforms: JSON file or "
-            "inline mapping of filenames to saved transform records"
-        ),
-    ] = None
-    damaged: Annotated[
-        Any,
-        Field(
-            description="Notes on damaged tissue: JSON file or inline mapping of "
-            "filenames to notes; notes alone do not exclude atlas regions from "
-            "fits"
-        ),
-    ] = None
-    damaged_regions: Annotated[
-        Any,
-        Field(
-            description="Damage marks: JSON file or inline mapping of filenames to "
-            'atlas region entries ("CTX", "root:right": a hemisphere of the '
-            "animal), as mark_damage takes them"
-        ),
-    ] = None
-    pixel_size_um: Annotated[
-        Any,
-        Field(
-            description="Micrometres per pixel of the section images: one number for "
-            "every file, or a JSON file or inline mapping of filenames to "
-            "micrometres per pixel. Default (and for a file the mapping does not "
-            "name): read from each file's TIFF/OME tags"
-        ),
-    ] = None
-    channel_names: Annotated[
-        Any,
-        Field(description="The names of the image files' channels, in order (a host's)"),
-    ] = None
-    cells: Annotated[
-        Any,
-        Field(
-            description="Cell maps: JSON file or inline list of channels, each "
-            '{"channel": name, "marker": what it marks, and its cells by "files" '
-            '({filename: table or label mask}), "folder" (matched to the sections by '
-            'name) or "table" (one table, rows named by "section_column"); optional '
-            '"columns", "units" (px|um), "pixel_size_um", "transform"}. Section.cell_density '
-            "draws a channel's cells as an image; export_maps places "
-            "every cell in the atlas (cells_ccf.csv)"
-        ),
-    ] = None
+def _turn(value: object) -> object:
+    if isinstance(value, int | float) and not isinstance(value, bool) and value % 1 == 0:
+        return int(value) % 360
+    return value
 
 
-INPUT_KEYS: tuple[str, ...] = tuple(Inputs.model_fields)
+class Orientation(Strict):
+    """A host's orientation of one section; a part left out stays as it is."""
+
+    flip: StrictBool | None = None
+    rotation_deg: Annotated[Literal[0, 90, 180, 270] | None, BeforeValidator(_turn)] = None
+
+
+def _affine(value: object) -> object:
+    """Six numbers ``[a, b, tx, c, d, ty]`` as an interactive transform record; a record's
+    ``mirrored``, which older hosts wrote and the numbers already say, is left out."""
+    if isinstance(value, Mapping):
+        held = cast("Mapping[str, object]", value)
+        return {key: entry for key, entry in held.items() if key != "mirrored"}
+    if not isinstance(value, list | tuple):
+        return value
+    given = cast("Sequence[object]", value)
+    numbers = [
+        float(n)
+        for n in given
+        if isinstance(n, int | float) and not isinstance(n, bool) and math.isfinite(n)
+    ]
+    if len(numbers) != AFFINE_NUMBERS or len(given) != AFFINE_NUMBERS:
+        raise ValueError("a transform is six finite numbers [a, b, tx, c, d, ty] or a record")
+    return {"kind": "interactive", "params": numbers}
+
+
+def _region_entry(value: object) -> object:
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = str(value)
+    if isinstance(value, str):
+        split_side(value)
+    return value
+
+
+def _no_angles(value: object) -> object:
+    return None if value == {} else value
+
+
+def _angles_form(value: object) -> str:
+    entries = cast("Mapping[object, object]", value).values() if isinstance(value, Mapping) else ()
+    return "sections" if any(isinstance(item, Mapping | Angles) for item in entries) else "stack"
+
+
+StackAngles = Annotated[
+    Annotated[Angles, Tag("stack")] | Annotated[dict[str, Angles], Tag("sections")],
+    Discriminator(_angles_form),
+]
+"""Cutting angles for the whole stack, or each section's own; an empty mapping is none."""
+Affine = Annotated[StoredAffine, BeforeValidator(_affine)]
+RegionEntry = Annotated[str, BeforeValidator(_region_entry)]
+
+
+class Inputs(BaseModel):
+    """What a host already knows per section, checked once as it enters; each is a starting
+    point the agent may change, and a key not given is left out of ``job.json``. ``order``
+    (filenames; the rest follow), ``positions`` (atlas mm), ``angles`` (``{pitch, yaw}`` for
+    the stack or per filename), ``orientation``, ``transforms`` (``[a, b, tx, c, d, ty]`` on
+    the oriented section, or a record), ``damaged`` (notes, which exclude nothing),
+    ``damaged_regions`` (as mark_damage takes them), ``pixel_size_um`` (one number or per
+    filename; default: the file's tags), ``channel_names`` and ``cells`` (cell maps)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    order: list[str] | None = None
+    positions: dict[str, Finite] | None = None
+    angles: Annotated[StackAngles | None, BeforeValidator(_no_angles)] = None
+    orientation: dict[str, Orientation] | None = None
+    transforms: dict[str, Affine] | None = None
+    damaged: dict[str, str] | None = None
+    damaged_regions: dict[str, list[RegionEntry]] | None = None
+    pixel_size_um: Micrometres | dict[str, Micrometres] | None = None
+    channel_names: list[str] | None = None
+    cells: list[dict[str, JsonValue]] | None = None
+
+    @field_validator("cells", mode="after")
+    @classmethod
+    def _cells_read(cls, value: list[dict[str, JsonValue]] | None) -> object:
+        cell_channels(value)
+        return value
+
+    def stack_angles(self) -> Angles | None:
+        """The stack-wide cutting angles, when given in that form."""
+        return self.angles if isinstance(self.angles, Angles) else None
+
+    def section_angles(self) -> dict[str, Angles]:
+        """Each section's own cutting angles, when given in that form."""
+        return self.angles if isinstance(self.angles, dict) else {}
+
+    def pixel_sizes(self) -> tuple[float | None, dict[str, float]]:
+        """``(stack, per_section)`` micrometres per pixel."""
+        if isinstance(self.pixel_size_um, dict):
+            return None, dict(self.pixel_size_um)
+        return self.pixel_size_um, {}
+
+    def named(self, key: str) -> set[str]:
+        """The section filenames ``inputs.<key>`` names (a list, or a mapping's keys)."""
+        return set(cast("Sequence[str] | Mapping[str, object] | None", getattr(self, key)) or ())
+
+    def to_json(self) -> dict[str, JsonValue]:
+        """The inputs as ``job.json`` holds them: the given keys only."""
+        return cast("dict[str, JsonValue]", self.model_dump(mode="json", exclude_none=True))
+
+
+class SpecSettings(TypedDict, total=False):
+    """:meth:`JobSpec.make`'s settings: :class:`JobSpec` fields, and the inputs ``positions``,
+    ``transforms``, ``angles``, ``orientation`` and ``pixel_size_um`` named on their own."""
+
+    tasks: Sequence[Task] | None
+    job_dir: str | os.PathLike[str] | None
+    atlas: str
+    plane: Plane
+    facts: Sequence[str]
+    images: Mapping[str, str]
+    position: PositionSpec
+    resume: bool
+    inputs: Mapping[str, object] | Inputs
+    positions: Mapping[str, float]
+    transforms: Mapping[str, object]
+    angles: Mapping[str, object]
+    orientation: Mapping[str, Mapping[str, object]]
+    pixel_size_um: float | Mapping[str, float]
 
 
 class JobSpec(Strict):
-    """The settings of one registration job, the same on every door."""
+    """The settings of one registration job, the same on every door: the ``image_folder``,
+    ``images`` (section name to file, in order; empty: every image in the folder), ``tasks``,
+    the BrainGlobe ``atlas`` and slicing ``plane``, ``facts`` passed to the agent verbatim,
+    ``inputs``, ``job_dir`` (instead of ``<image_folder>/langslice``), the cutting protocol
+    (``position``) and ``resume`` (False starts over)."""
 
-    image_folder: Annotated[
-        str, Field(description="The folder of section images (the commands' positional argument)")
-    ]
-    images: Annotated[
-        dict[str, str],
-        Field(
-            description="Each section's image file by section name, in section order (a "
-            "project's brain lists its files where they are); empty: every image in "
-            "image_folder, named by its file name"
-        ),
-    ] = Field(default_factory=dict)
-    tasks: Annotated[
-        list[Task],
-        Field(
-            description="A subset of position, transform and nonlinear: "
-            "position places and orders the sections, transform aligns them "
-            "in-plane, nonlinear deforms each linearly aligned section. A task left "
-            "out takes its answer from the inputs that supply it (inputs.positions, "
-            "inputs.transforms ...). Default: all three, except a task the supplied "
-            "answers already settle: position when inputs.positions names every "
-            "section, transform when inputs.transforms does, and with a registration "
-            "file only nonlinear (the imported linear registration kept as it is)"
-        ),
-    ] = Field(default_factory=lambda: list(ALL_TASKS))
-    atlas: Annotated[str, Field(description="BrainGlobe atlas name")] = DEFAULT_ATLAS
-    plane: Annotated[
-        Plane,
-        Field(
-            description="Slicing plane (normal axis). Position is interpreted along this axis "
-            "(AP for coronal, ML for sagittal, DV for horizontal)."
-        ),
-    ] = "coronal"
-    image_resolution: Annotated[
-        ImageResolution,
-        Field(description="Size of the pictures the agent is shown; auto lets it choose per call"),
-    ] = "auto"
-    facts: Annotated[
-        list[str],
-        Field(description="A fact about this stack, passed to the agent verbatim (repeatable)"),
-    ] = Field(default_factory=list)
-    inputs: Annotated[
-        dict[str, Any],
-        Field(description="What the host already knows per section (the keys of Inputs)"),
-    ] = Field(default_factory=dict)
-    job_dir: Annotated[
-        str | None,
-        Field(
-            description="Put the job folder (state files, section histories, pictures, "
-            "results) here instead of <image_folder>/langslice. A folder holding "
-            "the job of another image folder is refused"
-        ),
-    ] = None
+    image_folder: str
+    images: dict[str, str] = Field(default_factory=dict[str, str])
+    tasks: list[Task] = Field(default_factory=lambda: list(ALL_TASKS))
+    atlas: str = DEFAULT_ATLAS
+    plane: Plane = "coronal"
+    facts: list[str] = Field(default_factory=list[str])
+    inputs: Inputs = Field(default_factory=Inputs)
+    job_dir: str | None = None
     position: PositionSpec = Field(default_factory=PositionSpec)
-    transform: TransformSpec = Field(default_factory=TransformSpec)
-    force_view: Annotated[
-        bool,
-        Field(
-            description="The change and fitting tools always return their picture: "
-            "their view argument is not offered (JobSpec.force_view)"
-        ),
-    ] = False
-    resume: Annotated[
-        bool,
-        Field(description="Ignore any existing state and start over"),
-    ] = True
-
-    @field_validator("inputs", mode="before")
-    @classmethod
-    def _inputs_checked(cls, value: Any) -> dict[str, Any]:
-        try:
-            held = dict(value or {})
-        except (TypeError, ValueError):
-            raise ValueError(f"inputs must be a mapping of {list(INPUT_KEYS)}") from None
-        strange = sorted(str(key) for key in held if key not in INPUT_KEYS)
-        if strange:
-            raise ValueError(
-                f"Unknown inputs key(s) {strange}; inputs takes only {list(INPUT_KEYS)}"
-            )
-        supplied_angles(held.get("angles"))
-        supplied_pixel_sizes(held.get("pixel_size_um"))
-        cell_channels(held.get("cells"))
-        return held
+    resume: bool = True
 
     @model_validator(mode="after")
-    def _settled(self) -> JobSpec:
-        supplied_damaged_regions(self.inputs.get("damaged_regions"), self.plane)
+    def _sided(self) -> JobSpec:
+        if self.plane != UNSIDED_PLANE:
+            return self
+        for name, regions in (self.inputs.damaged_regions or {}).items():
+            if any(split_side(entry)[1] is not None for entry in regions):
+                raise ValueError(
+                    f"inputs.damaged_regions[{name!r}]: a sagittal section lies within one "
+                    "hemisphere, so a region cannot be limited to one side"
+                )
         return self
-
-    @model_serializer(mode="wrap")
-    def _compact(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        data = cast("dict[str, Any]", handler(self))
-        if data.get("job_dir") is None:
-            data.pop("job_dir", None)
-        if not data.get("force_view"):
-            data.pop("force_view", None)
-        return data
 
     def has(self, task: str) -> bool:
         """Whether *task* is asked of this run. A task left out is said in the job statement."""
         return task in self.tasks
 
-    @property
-    def active_tasks(self) -> list[str]:
-        """The tasks asked (:meth:`has`), in :data:`ALL_TASKS` order."""
-        return [task for task in ALL_TASKS if self.has(task)]
-
     def image_settings(self) -> ImageSettings:
-        """Return the settings of this job the core reads (:class:`ImageSettings`)."""
-        inputs: dict[str, object] = self.inputs
-        stack_um, file_um = supplied_pixel_sizes(inputs.get("pixel_size_um"))
-        names = inputs.get("channel_names")
-        channel_names = None
-        if isinstance(names, list):
-            listed = cast("list[object]", names)
-            channel_names = tuple(str(name) for name in listed)
+        """The settings of this job the core reads."""
+        stack_um, file_um = self.inputs.pixel_sizes()
+        names = self.inputs.channel_names
         return ImageSettings(
             atlas=self.atlas,
             plane=as_plane(self.plane),
             stack_pixel_size_um=stack_um,
             file_pixel_sizes_um=file_um,
-            channel_names=channel_names,
-            picture_level=self.image_resolution,
-            missing_transform=self.missing_transform(),
-            cell_channels=cell_channels(inputs.get("cells")),
+            channel_names=None if names is None else tuple(names),
+            missing_transform=NO_TRANSFORM if self.has("transform") else NO_TRANSFORM_LINEAR_OFF,
+            cell_channels=cell_channels(self.inputs.cells),
         )
-
-    def missing_transform(self) -> str:
-        """Return what a fit says of a section with no written transform (:data:`NO_TRANSFORM`)."""
-        if self.has("transform"):
-            return NO_TRANSFORM
-        return NO_TRANSFORM_LINEAR_OFF
 
     @property
     def thickness_mm(self) -> float | None:
         value = self.position.thickness_um
-        return value / 1000.0 if value is not None else None
+        return None if value is None else value / 1000.0
 
     @property
     def interval_mm(self) -> float | None:
         value = self.position.interval_um
-        return value / 1000.0 if value is not None else None
+        return None if value is None else value / 1000.0
 
     @property
     def start_mm(self) -> float | None:
         """The first section's initial position (``position.start_mm``)."""
         value = self.position.start_mm
-        return float(value) if value is not None else None
+        return None if value is None else float(value)
 
-    def to_dict(self) -> dict[str, Any]:
-        """The spec as ``job.json`` holds it: JSON values, never-listed empty settings left out."""
-        return self.model_dump(mode="json")
+    def to_dict(self) -> dict[str, JsonValue]:
+        """The spec as ``job.json`` holds it: JSON values, settings never given left out."""
+        return cast("dict[str, JsonValue]", self.model_dump(mode="json", exclude_none=True))
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> JobSpec:
-        """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence.
-
-        Settings that no longer exist (:data:`RETIRED_SETTINGS`, :data:`RETIRED_TASK_SETTINGS`),
-        which older job folders still hold, are read past."""
+    def from_dict(cls, data: Mapping[str, object]) -> JobSpec:
+        """Rebuild from :meth:`to_dict` output, reading past retired settings; ``ValueError``
+        names each problem in a sentence."""
         kept = {key: value for key, value in data.items() if key not in RETIRED_SETTINGS}
         for task, retired in RETIRED_TASK_SETTINGS.items():
-            held = kept.get(task)
-            if isinstance(held, dict):
-                task_settings = cast("dict[str, Any]", held)
-                kept[task] = {
-                    key: value for key, value in task_settings.items() if key not in retired
-                }
+            if isinstance(held := kept.get(task), dict):
+                task_settings = cast("dict[str, object]", held)
+                kept[task] = {k: v for k, v in task_settings.items() if k not in retired}
         try:
             return cls.model_validate(kept)
         except ValidationError as exc:
-            problems = exc.errors()
-            unknown = sorted(
-                ".".join(str(part) for part in problem["loc"])
-                for problem in problems
-                if problem["type"] == "extra_forbidden"
-            )
-            said = [f"Unknown job setting(s) {unknown}"] if unknown else []
-            for problem in problems:
-                if problem["type"] == "extra_forbidden":
-                    continue
-                place = ".".join(str(part) for part in problem["loc"])
-                text = problem["msg"].removeprefix("Value error, ")
-                said.append(
-                    f"{place}: {text}" if place and problem["type"] != "value_error" else text
-                )
-            raise ValueError("; ".join(said)) from None
+            raise ValueError(said_problems(exc, "job setting")) from None
 
-    def with_changes(self, **updates: Any) -> JobSpec:
-        """A spec like this one with *updates* (``inputs=...``),
-        checked as a new spec is."""
-        return self.from_dict({**self.to_dict(), **updates})
+    def with_changes(
+        self, *, inputs: Mapping[str, object] | None = None, **updates: object
+    ) -> JobSpec:
+        """A spec like this one with *updates* and *inputs*, checked as a new spec is."""
+        changed = updates if inputs is None else {**updates, "inputs": inputs}
+        return self.from_dict({**self.to_dict(), **changed})
 
     @classmethod
     def make(
         cls,
         image_folder: str | os.PathLike[str],
         *,
-        tasks: Sequence[str] | None = None,
-        inputs: Mapping[str, Any] | None = None,
         registration: bool = False,
-        job_dir: str | os.PathLike[str] | None = None,
-        progress: Callable[[Any], None] | None = None,
-        **settings: Any,
+        **settings: Unpack[SpecSettings],
     ) -> JobSpec:
-        """The spec of a new job, the one way every door makes it.
-
-        *image_folder* and *job_dir* are made absolute. *inputs* are read once
-        (:func:`supplied_inputs`). *registration* says a linear registration made elsewhere will
-        be imported: it supplies every section's placement, so inputs that do too are refused.
-        *tasks* None takes :func:`default_tasks`. *settings* are any other fields, checked as
-        :meth:`from_dict` checks them (``ValueError``). A folder holding slides, with no
-        ``images`` given, lists its section images with each slide's sections converted into
-        the job folder (:func:`langslice.job.converting.folder_images`, *progress* hearing it).
-        """
-        folder = _absolute(image_folder)
-        if not settings.get("images") and os.path.isdir(folder):
+        """The spec of a new job, the one way every door makes it (``ValueError``). With
+        *registration* a linear registration will be imported, so inputs that place sections
+        are refused; *tasks* None takes :func:`default_tasks`. A folder of slides with no
+        ``images`` lists each slide's sections converted into the job folder."""
+        folder = absolute_path(image_folder)
+        job_dir = settings.pop("job_dir", None)
+        tasks = settings.pop("tasks", None)
+        named = {
+            "positions": settings.pop("positions", None),
+            "transforms": settings.pop("transforms", None),
+            "angles": settings.pop("angles", None),
+            "orientation": settings.pop("orientation", None),
+            "pixel_size_um": settings.pop("pixel_size_um", None),
+        }
+        held = settings.pop("inputs", None)
+        given = held.to_json() if isinstance(held, Inputs) else dict(held or {})
+        supplied = read_inputs({**given, **{k: v for k, v in named.items() if v is not None}})
+        if not settings.get("images") and Path(folder).is_dir():
             from langslice.job.converting import folder_images
 
-            listed = folder_images(folder, job_dir, progress=progress)
-            if listed:
-                settings = {**settings, "images": listed}
-        supplied = supplied_inputs(inputs or {})
-        if registration:
-            clashes = [key for key in REGISTRATION_SUPPLIES if supplied.get(key)]
-            if clashes:
-                raise ValueError(
-                    "A registration file supplies every section's position, cutting angles, "
-                    f"orientation and transform; it cannot be combined with {clashes}"
-                )
-        made = cls.from_dict(
-            {
-                **settings,
-                "image_folder": folder,
-                "tasks": list(tasks)
-                if tasks is not None
-                else default_tasks(
-                    folder, supplied, registration=registration, names=settings.get("images")
-                ),
-                "inputs": supplied,
-                **({} if job_dir is None else {"job_dir": _absolute(job_dir)}),
-            }
-        )
-        if registration and made.transform.angles:
+            if listed := folder_images(folder, job_dir):
+                settings["images"] = listed
+        if registration and (clashes := [k for k in REGISTRATION_SUPPLIES if getattr(supplied, k)]):
             raise ValueError(
-                "A registration file supplies every section's cutting angles; it cannot be "
-                "combined with transform.angles"
+                "A registration file supplies every section's position, cutting angles, "
+                f"orientation and transform; it cannot be combined with {clashes}"
             )
-        return made
-
-
-REGISTRATION_SUPPLIES = ("positions", "transforms", "angles", "orientation")
-"""The inputs a registration file supplies for every section."""
-
-
-def _absolute(path: str | os.PathLike[str]) -> str:
-    return os.path.abspath(os.path.expanduser(os.fspath(path)))
-
-
-def supplied_inputs(inputs: Mapping[str, Any]) -> dict[str, Any]:
-    """*inputs* (``JobSpec.inputs``) as a job keeps them; ``ValueError`` names a wrong entry.
-
-    Positions become millimetres, a transform given as six numbers ``[a, b, tx, c, d, ty]``
-    (the normalized in-plane affine on the oriented section) a transform dictionary, cutting
-    angles in either form plain degrees, each orientation a dictionary; other keys as given.
-    """
-    held = dict(inputs)
-    if held.get("positions"):
-        held["positions"] = {
-            str(name): _millimetres(name, mm) for name, mm in dict(held["positions"]).items()
+        if tasks is None:
+            names = settings.get("images")
+            tasks = default_tasks(folder, supplied, registration=registration, names=names)
+        made: dict[str, object] = {
+            **settings,
+            "image_folder": folder,
+            "tasks": list(tasks),
+            "inputs": supplied.to_json(),
         }
-    if held.get("transforms"):
-        held["transforms"] = {
-            str(name): _transform(str(name), value)
-            for name, value in dict(held["transforms"]).items()
-        }
-    if held.get("angles"):
-        stack, sections = supplied_angles(dict(held["angles"]))
-        held["angles"] = (
-            {"pitch": stack[0], "yaw": stack[1]}
-            if stack is not None
-            else {name: {"pitch": pitch, "yaw": yaw} for name, (pitch, yaw) in sections.items()}
-        )
-    if held.get("orientation"):
-        held["orientation"] = {
-            str(name): dict(value) for name, value in dict(held["orientation"]).items()
-        }
-    if isinstance(held.get("pixel_size_um"), Mapping):
-        held["pixel_size_um"] = dict(held["pixel_size_um"])
-    return held
+        if job_dir is not None:
+            made["job_dir"] = absolute_path(job_dir)
+        return cls.from_dict(made)
 
 
-def _millimetres(name: object, value: Any) -> float:
+def said_problems(exc: ValidationError, what: str, within: str = "") -> str:
+    """A settings model's *exc* in sentences: the unknown keys (named as *what*), then each
+    other problem with where it is (under *within*)."""
+    problems = exc.errors()
+    unknown = sorted(
+        within + ".".join(str(part) for part in problem["loc"])
+        for problem in problems
+        if problem["type"] == "extra_forbidden"
+    )
+    said = [f"Unknown {what}(s) {unknown}"] if unknown else []
+    for problem in problems:
+        if problem["type"] != "extra_forbidden":
+            place = within + ".".join(str(part) for part in problem["loc"])
+            text = problem["msg"].removeprefix("Value error, ")
+            said.append(f"{place}: {text}" if place else text)
+    return "; ".join(said)
+
+
+def read_inputs(inputs: Mapping[str, object] | None) -> Inputs:
+    """*inputs* checked as :class:`Inputs`; ``ValueError`` names each wrong entry."""
     try:
-        return float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"positions[{name!r}] must be atlas millimetres, a number") from exc
-
-
-def _transform(name: str, value: Any) -> dict[str, Any]:
-    """One supplied transform as a transform dictionary (see :func:`supplied_inputs`)."""
-    if isinstance(value, Mapping):
-        return dict(value)
-    try:
-        params = [float(item) for item in value]
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"transforms[{name!r}] must be six numbers [a, b, tx, c, d, ty] "
-            "or a transform dictionary"
-        ) from exc
-    if len(params) != 6 or not all(math.isfinite(item) for item in params):
-        raise ValueError(f"transforms[{name!r}] must be six finite numbers [a, b, tx, c, d, ty]")
-    return {
-        "kind": "interactive",
-        "params": params,
-        "mirrored": params[0] * params[4] - params[1] * params[3] < 0,
-    }
+        return Inputs.model_validate(dict(inputs or {}))
+    except ValidationError as exc:
+        raise ValueError(said_problems(exc, "inputs key", "inputs.")) from None
 
 
 def default_tasks(
     image_folder: str | os.PathLike[str],
-    inputs: Mapping[str, object],
+    inputs: Inputs,
     *,
     registration: bool = False,
     names: Mapping[str, str] | None = None,
-) -> list[str]:
-    """The tasks of a job whose ``tasks`` are not given, the same on every door.
-
-    Every task is on unless the supplied answers settle it: ``position`` is off when
-    ``inputs.positions`` names every section of *image_folder*, ``transform`` when
-    ``inputs.transforms`` does, and both when a linear *registration* made elsewhere is given,
-    leaving ``nonlinear``, which nothing a host supplies settles. *names* are the job's
-    listed section images, when it lists them.
-    """
+) -> list[Task]:
+    """Every task unless the inputs settle it: ``position`` is off when ``inputs.positions``
+    names every section, ``transform`` when ``inputs.transforms`` does; a *registration* leaves
+    only ``nonlinear``. *names* are the job's listed section images, when it lists them."""
     if registration:
         return ["nonlinear"]
     sections: set[str] = set(names or {})
-    if not sections and os.path.isdir(image_folder):
+    if not sections and Path(image_folder).is_dir():
         from langslice.core.sections.discovery import discover_slices
 
-        sections = {os.path.basename(path) for path in discover_slices(os.fspath(image_folder))}
-
-    def supplied(key: str) -> bool:
-        held = inputs.get(key)
-        return bool(sections) and isinstance(held, Mapping) and sections <= set(held)
-
-    settled = {"position": supplied("positions"), "transform": supplied("transforms")}
-    return [task for task in ALL_TASKS if not settled.get(task, False)]
+        sections = {Path(path).name for path in discover_slices(os.fspath(image_folder))}
+    settled = {
+        "position": bool(sections) and sections <= inputs.named("positions"),
+        "transform": bool(sections) and sections <= inputs.named("transforms"),
+    }
+    return [task for task in ALL_TASKS if not settled.get(task)]

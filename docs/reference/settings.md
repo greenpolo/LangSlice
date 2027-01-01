@@ -1,8 +1,7 @@
 # Job settings
 
 A job is made with settings: which atlas, which tasks the
-agent does, what you already know about the sections, what the agent may not
-change, and which tools it gets. They are saved in the job folder's
+agent does and what you already know about the sections. They are saved in the job folder's
 `job.json` (under `spec`) and hold for the whole job.
 
 You usually do not type these settings. Tell your agent what you know ("the
@@ -21,8 +20,9 @@ Every setting is defined once, as a field of `JobSpec`
 (`job/settings/spec.py`): its type, default, checks and one-line
 description, so a setting has the same default on every door: projects, MCP
 and the library. Every door makes a new job's spec with `JobSpec.make`, which
-also picks the default tasks and reads the supplied inputs (a transform as six
-numbers or a dictionary, the cutting angles in either form).
+also picks the default tasks and checks the supplied inputs once, as the
+`Inputs` model (a transform as six numbers or a record, the cutting angles in
+either form). `job.json` holds only the inputs given.
 
 A job already in the folder is continued with its saved settings; other
 supplied `inputs` are refused, and `resume=False` starts
@@ -37,11 +37,8 @@ the job over and discards its work.
 | [`tasks`](#tasks) | all three, minus what `inputs` settles | What the agent does |
 | [`inputs`](#inputs) | none | What is already known per section |
 | [`position.*`](#position-settings) | | Section thickness, interval and start |
-| [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles |
 | [`facts`](#facts) | none | Free-text facts for the agent |
-| [`image_resolution`, `force_view`](#pictures) | `auto`, off | The pictures the agent is shown |
 | [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
-| [`notes`](#notes) | none | Saved in `job.json` beside the spec |
 
 ## Atlas and plane
 
@@ -118,13 +115,14 @@ Default empty. Library `inputs=` (and the keywords `positions=`,
 | `channel_names` | One name per page of a multi-page image. |
 | `cells` | Cell maps: the cells a segmentation found, `[{channel, ...}, ...]`, one entry per channel (see [cell maps](#cell-maps)). |
 
-Any other key is refused. What is supplied is a starting point: the agent may change it. Say
+Any other key, and a value of another shape, is refused when the job is made (an empty
+`angles` is none). What is supplied is a starting point: the agent may change it. Say
 what it should keep in [`facts`](#facts), with the reason.
 
 `registration=` (a project brain's `set --brain NAME registration=FILE`) fills `positions`, `angles`,
 `orientation` and `transforms` from a registration made elsewhere: the QUINT
 JSON that QuickNII, VisuAlign and DeepSlice write. It cannot be combined with
-those keys or with `transform.angles`. VisuAlign markers are not imported. See
+those keys. VisuAlign markers are not imported. See
 [importing a registration](file_formats.md#importing-a-registration).
 
 ### Cell maps
@@ -143,7 +141,8 @@ Each entry of `inputs.cells` is one channel of cells:
 | `pixel_size_um` | Micrometres per pixel of the image the coordinates were measured on, when it is not the section image. |
 | `transform` | A 2x3 or 3x3 affine (or a file holding one, such as MERSCOPE's `micron_to_mosaic_pixel.csv`) taking the coordinates to the pixels of the image they were measured on. |
 
-Exactly one of `files`, `folder` and `table`. Paths are relative to the image
+Exactly one of `files`, `folder` and `table`; `section_column` and `sections`
+belong to a `table`, and any other key is refused. Paths are relative to the image
 folder. A file is a table (`.csv`, `.tsv`, `.csv.gz`, `.tsv.gz`, `.parquet`;
 one row per cell) or a label mask (`.tif`, `.tiff`, `.png`, `.npy`; an integer
 image, 0 the background, each label's centroid one cell; a mask whose size
@@ -203,24 +202,14 @@ Give the thickness and interval when you know them. Without them the agent
 infers positions and spacing from the anatomy and records its estimates in
 its notes.
 
-### `transform` settings
-
-| Key | Default | What it does |
-|---|---|---|
-| `transform.hemisphere_cue` | empty | What marks a hemisphere in these sections (a notch, an injection), shown where the agent may mirror sections. |
-| `transform.angles` | off | Lets the agent set the stack's cutting angles when Positioning is off (`job.write([], angles=...)` only). |
-
-Give a hemisphere cue whenever the sections carry one: without a visible
-mark, a mirrored section can be told only from an oblique cutting angle.
-
 ## Pictures
 
-| Key | Default | What it does |
-|---|---|---|
-| `image_resolution` | `auto` | Long edge of the pictures the agent is shown: `low` 256 px opening tiles and 512 px later pictures; `medium` 384 and 768; `high` 512 and 1024; `auto` opens at 512 and draws later pictures at 1024 unless the agent chooses each picture's size (`resolution`), from 128 px up to its model's largest image. |
-| `force_view` | off | The tools that change the registration always return their picture: their `view` argument is not offered. |
+No setting chooses the pictures. The opening tiles are 512 px and later pictures 1024 px on
+their long edge, unless the agent chooses a picture's size (`resolution`), from 128 px up to
+its model's largest image. An older `job.json` may hold `image_resolution` or `force_view`;
+they are read past.
 
-None of these changes your image files or what the fits read. `preprocessed`,
+None of this changes your image files or what the fits read. `preprocessed`,
 the image the agent sees first and the one every fit reads unless the agent
 names another section image, is the file as read, in gray.
 
@@ -229,15 +218,9 @@ names another section image, is the file as read, in gray.
 | Key | Default | What it does |
 |---|---|---|
 | `image_folder` | (required) | The folder of section images. |
-| `images` | every image in `image_folder` | Each section's image file by section name, in section order: a project's brain lists its files where they are. |
+| `images` | every image in `image_folder` | Each section's image file by section name, in section order: a project's brain lists its files where they are. A slide's section is listed as its file in `converted/`; a working copy there stands for its slide scene, whose size, pixel size and full-resolution pixels the job reads ([Converted slides](file_formats.md#converted-slides-converted)). |
 | `job_dir` | `<images>/langslice` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
 | `resume` | on | Continue the job in the folder. Off: start over. |
-
-## Notes
-
-`notes` in `job.json` sits beside the spec rather than in it: your notes for
-the job (a project brain's `notes`), given to the registration agent by
-every door.
 
 ## The machine
 
@@ -253,4 +236,4 @@ settings.
 | `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. A fit that leaves CUDA unusable in the service (an illegal instruction or memory access, not running out of memory) ends that service, and the next fit starts a fresh one. |
 | `LANGSLICE_SERVICE_FOLDER` | `~/.cache/langslice/service` | The engine service's address, start lock and log. |
 | `LANGSLICE_ESTIMATES` | `on` | `off` stops `langslice.engines.register` from estimating each call (a short trial of the method, or an earlier one kept in `~/.cache/langslice/estimates.json`) and from warning of one estimated at more than an hour. |
-| `LANGSLICE_LIBRARY` | unset | The folder holding a process's own copy of the library (its `langslice/`). The one engine service runs that process's fits in a worker process of the copy, which takes the fit's slots itself: one worker per copy content, shared by identical copies, a fresh one after an edit; at most four wait idle, each for up to five minutes. A copy that cannot load a fit fails it with the copy's file named. |
+| `LANGSLICE_LIBRARY` | unset | The folder holding a process's own copy of the library (its `langslice/`). While every subpackage the copy holds has the release's `.py` files byte for byte, the process's fits run in the one engine service; once the copy is edited they run in the process itself, still in the machine's CPU and GPU slots. |

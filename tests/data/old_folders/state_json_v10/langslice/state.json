@@ -1,0 +1,222 @@
+{
+  "format_version": 10,
+  "image_folder": "/tmp/oracle-scratch/build/out/state_json_v10",
+  "atlas": "allen_mouse_25um",
+  "plane": "coronal",
+  "interval_mm": null,
+  "thickness_mm": null,
+  "spec": {
+    "image_folder": "/tmp/oracle-scratch/build/out/state_json_v10",
+    "images": {},
+    "tasks": [
+      "position",
+      "transform",
+      "nonlinear"
+    ],
+    "atlas": "allen_mouse_25um",
+    "plane": "coronal",
+    "preprocess": "none",
+    "image_resolution": "auto",
+    "facts": [],
+    "inputs": {
+      "positions": {
+        "s0.png": 0.6,
+        "s1.png": 1.0,
+        "s2.png": 1.4
+      },
+      "orientation": {
+        "s2.png": {
+          "flip": true,
+          "rotation_deg": 90
+        }
+      },
+      "pixel_size_um": 41.66666666666667
+    },
+    "position": {
+      "thickness_um": null,
+      "interval_um": null,
+      "start_mm": null,
+      "playbook": false,
+      "notes": ""
+    },
+    "transform": {
+      "hemisphere_cue": "",
+      "angles": false,
+      "notes": ""
+    },
+    "nonlinear": {
+      "notes": ""
+    },
+    "model": null,
+    "reasoning": null,
+    "debrief": true,
+    "resume": true
+  },
+  "interval_breaks": [],
+  "notes": [
+    "ingest: 3 sections, atlas allen_mouse_25um (coronal) spans 0.00-1.95 mm; initial positions 0.33 to 1.62 mm",
+    "inputs: 3 position(s) set by the host",
+    "inputs: 1 orientation(s) set by the host"
+  ],
+  "slices": [
+    {
+      "id": "s0.png",
+      "index_original": 0,
+      "index_corrected": 0,
+      "flip": false,
+      "rotation_deg": 0,
+      "damaged_regions": [],
+      "damage_note": "",
+      "position_mm": 0.65,
+      "position_source": "written",
+      "transform": {
+        "kind": "script",
+        "params": [
+          0.9961946980917454,
+          -0.06272572394717822,
+          0.013636363636363636,
+          0.12110061097569343,
+          0.9961946980917454,
+          -1.1686558153949016e-18
+        ],
+        "physical": {
+          "rotation_deg": -5.0,
+          "scale_x": 1.0,
+          "scale_y": 1.0,
+          "translate_x_mm": -0.2159,
+          "translate_y_mm": 0.4643,
+          "shear": 0.0,
+          "pivot": [
+            0.5,
+            0.5
+          ]
+        },
+        "calibration": {
+          "section_um_per_px": 41.6667,
+          "source": "host"
+        },
+        "mirrored": false,
+        "note": "script fit"
+      },
+      "deformation": null,
+      "landmarks": {},
+      "images": {
+        "preprocessed": {
+          "source": {
+            "opening": "plain"
+          },
+          "file": "sections/s0/images/preprocessed.png",
+          "digest": "af1960ef",
+          "made": "2026-12-31T18:19:36.690603+00:00"
+        }
+      },
+      "caveats": []
+    },
+    {
+      "id": "s1.png",
+      "index_original": 1,
+      "index_corrected": 1,
+      "flip": false,
+      "rotation_deg": 0,
+      "damaged_regions": [],
+      "damage_note": "",
+      "position_mm": 1.0,
+      "position_source": "written",
+      "transform": {
+        "kind": "script",
+        "params": [
+          0.9961946980917454,
+          -0.06272572394717822,
+          -0.00909090909090909,
+          0.12110061097569343,
+          0.9961946980917454,
+          0.0
+        ],
+        "physical": {
+          "rotation_deg": -5.0,
+          "scale_x": 1.0,
+          "scale_y": 1.0,
+          "translate_x_mm": -0.4659,
+          "translate_y_mm": 0.4643,
+          "shear": 0.0,
+          "pivot": [
+            0.5,
+            0.5
+          ]
+        },
+        "calibration": {
+          "section_um_per_px": 41.6667,
+          "source": "host"
+        },
+        "mirrored": false,
+        "note": "script fit"
+      },
+      "deformation": {
+        "record": "sections/s1/deformable/0c93bf27657277a0ffc963fe",
+        "key": "0c93bf27657277a0ffc963fe8c56533c21aef17e23fd728fcb150eeeada8093d",
+        "linear_key": "a14c380069487e71a54d80f414d6cdc046ca6fc57c699c3372b8eb10b16367d2",
+        "steps": [
+          {
+            "method": "script",
+            "start": "linear",
+            "note": "script warp"
+          }
+        ],
+        "summary": {
+          "displacement_mm": {
+            "max": 0.075,
+            "median": 0.061
+          },
+          "fold_fraction": 0.0,
+          "flags": []
+        },
+        "inverse_source": "fixed-point inversion of the supplied map"
+      },
+      "landmarks": {},
+      "images": {
+        "preprocessed": {
+          "source": {
+            "opening": "plain"
+          },
+          "file": "sections/s1/images/preprocessed.png",
+          "digest": "7b668d3a",
+          "made": "2026-12-31T18:19:36.690948+00:00"
+        }
+      },
+      "caveats": []
+    },
+    {
+      "id": "s2.png",
+      "index_original": 2,
+      "index_corrected": 2,
+      "flip": true,
+      "rotation_deg": 90,
+      "damaged_regions": [
+        "CTX"
+      ],
+      "damage_note": "torn",
+      "position_mm": 1.35,
+      "position_source": "written",
+      "transform": null,
+      "deformation": null,
+      "landmarks": {},
+      "images": {
+        "preprocessed": {
+          "source": {
+            "opening": "plain"
+          },
+          "file": "sections/s2/images/preprocessed.png",
+          "digest": "e3eaac69",
+          "made": "2026-12-31T18:19:36.690317+00:00"
+        }
+      },
+      "caveats": []
+    }
+  ],
+  "submitted": false,
+  "debrief": "",
+  "cutting_angles_deg": {
+    "pitch": 2.0,
+    "yaw": -1.0
+  }
+}

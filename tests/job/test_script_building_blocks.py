@@ -1,11 +1,6 @@
-"""The building blocks a script composes its own method from.
-
-A script reaches the atlas (``job.atlas``) and a section (``job.section``),
-puts the atlas on a section's grid at any candidate plane, reads a registration
-as a pixel map, and looks at candidates on one sheet. These tests hold that
-the pieces agree with each other and with the job's own tools, and that a
-script's pictures are saved as ``look`` saves its own.
-"""
+"""The building blocks a script composes its own method from, beyond the agent contract: the
+atlas's planes, a section's rasters and frames on a turned and flipped section, points through a
+registration not written, and pictures of the script's own saved as ``look`` saves its own."""
 
 from __future__ import annotations
 
@@ -15,270 +10,119 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import RegionSet
-from langslice.core.pictures.sheet import MAX_TILES
-from langslice.core.refusal import RefusedError
-from langslice.job.picture import Picture, array_tile
-from langslice.job.pictures import NOT_WRITTEN
-from tests.allen_slab import in_region, plane_labels
-from tests.placing import adjusted, from_params
 from tests.refusals import refused
-from tests.slab_job import POSITIONS, place_affine, slab_job
+from tests.slab_job import POSITIONS, moved_placement, place_affine, slab_job
 
 SECTION = "s0.png"
 
 
-def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
+def test_the_atlas_refuses_planes_it_cannot_make() -> None:
     with slab_job(positions=POSITIONS) as job:
-        atlas, section = job.atlas, job.section("s0")
-        assert section.id == SECTION and [held.id for held in job.sections] == list(POSITIONS)
-        assert section.position_mm == POSITIONS[SECTION] and section.affine is None
-        assert atlas.name and atlas.slicing == "coronal" and len(atlas.shape) == 3
-        assert "template" in atlas.images and atlas.volume("annotation").shape == atlas.shape
-        found = atlas.find("ctx")
-        assert isinstance(found, RegionSet) and found.acronyms == ("CTX", "CTXpl", "CTXsp")
-        assert found.ids.dtype == np.int64 and found.entries[0].root in found.ids
-        assert atlas.regions("ctx").acronyms == ("CTX",)
-        assert atlas.regions(found.entries[0].root).acronyms == ("CTX",)
-        assert atlas.regions("striatum").acronyms == ("STR",)
-        assert atlas.regions("Lateral Ventricle").acronyms == ("VL",)
-        root = atlas.regions("root")
-        assert root.depths == (0,)
-        vs, vl = atlas.regions("VS").entries[0].root, atlas.regions("VL").entries[0].root
-        assert vs in atlas.tree.children(root.entries[0].root)
-        assert atlas.tree.ancestors(vl) == (vs, root.entries[0].root)
-        labels = np.array([[0, int(vl)]])
-        assert atlas.regions(["VS", "VL"]).member_of(labels).tolist() == [[0, 2]]
-        with pytest.raises(RefusedError) as bad_structure:
-            atlas.regions("ctz")
-        assert "CTX" in str(bad_structure.value)
-        in_sec = atlas.find("ctx", section=SECTION)
-        assert in_sec.names == ("CTX", "CTXpl", "CTXsp")
-        assert atlas.find("ctx", section=section).names == in_sec.names
-        assert atlas.placement_of([1.0, 0.0, 0.0], [100.0, 0.0, 0.0])["position_mm"] == 0.1
-        assert section.image_names and section.raster().array.ndim == 3
-        assert np.array_equal(
-            section.plane.sample("annotation"),
-            atlas.planes(POSITIONS[SECTION]).sample("annotation"),
-        )
-        points = section.transform_points([[10.0, 10.0]], src="file", dst="atlas_um")
-        assert points.shape == (1, 3)
-        assert points[0, 0] == pytest.approx(POSITIONS[SECTION] * 1000.0)
-        assert (points[0, 1:] > 0.0).all() and (points[0, 1:] < 6000.0).all()
-        with pytest.raises(RefusedError, match="a coordinate space is one of"):
-            section.transform_points([[10.0, 10.0]], src="canvas", dst="atlas_um")
-        assert isinstance(section.plane, AtlasPlanes) and section.plane.batch_shape == ()
-        assert float(section.plane.position_mm) == section.position_mm
-        assert np.array_equal(
-            section.plane.sample("annotation"),
-            atlas.reslice(section.slice_plane, "annotation").array,
-        )
-        held = atlas.planes(sections=list(POSITIONS))
-        assert held.batch_shape == (3,)
-        assert np.allclose(held.position_mm, list(POSITIONS.values()))
-        assert np.array_equal(held[0].sample("annotation"), section.plane.sample("annotation"))
-        depths = np.array([0.0, 0.05, 0.1])
-        table = atlas.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
-        regions = atlas.regions(["CTX", "CTX:left", "STR"])
-        assert isinstance(regions, RegionSet)
-        masks = table.masks(regions)
-        assert masks.shape == (3, 2, 3, *table.grid_shape)
-        assert (
-            masks[..., 1, :, :].sum(axis=(-1, -2)) < masks[..., 0, :, :].sum(axis=(-1, -2))
-        ).all()
-        for depth_mm in (0.5, 1.5):
-            striatum = atlas.planes(depth_mm).mask(atlas.regions("STR"))
-            assert np.array_equal(striatum, in_region(plane_labels(round(depth_mm / 0.05)), "STR"))
-        with pytest.raises(RefusedError, match="Unknown atlas structures: Nope"):
-            atlas.regions(["Nope"])
-        with pytest.raises(RefusedError, match="Unknown side 'port'"):
-            atlas.regions(["CTX:port"])
         for wrong, words in (
             ({}, "give position_mm"),
             ({"position_mm": 0.1, "sections": [SECTION]}, "give position_mm"),
             ({"position_mm": np.nan}, "are finite numbers"),
         ):
-            with pytest.raises(RefusedError, match=words):
-                atlas.planes(**wrong)
+            with refused(match=words):
+                job.atlas.planes(**wrong)
 
 
-def test_the_atlas_lands_on_the_sections_grid_through_a_registrations_matrix() -> None:
-    with slab_job(positions=POSITIONS) as job:
-        place_affine(job, [SECTION])
+def test_rasters_frames_and_maps_agree_on_a_turned_and_flipped_section() -> None:
+    orientation = {SECTION: {"rotation_deg": 90, "flip": True}}
+    with slab_job(positions=POSITIONS, orientation=orientation) as job:
+        start = job.section(SECTION)
+        turned = start.transform_from(moved_placement(start, rotate_deg=5.0, scale=(1.05, 1.0)))
+        assert job.write([turned]).ok
         section = job.section(SECTION)
-        width, height = section.fixed_size
-        stored = np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
-        here = section.native_xy()
-        assert here.shape == (height, width, 2)
-        corner = stored @ np.array([width - 1.0, height - 1.0, 1.0])
-        assert np.allclose(here[-1, -1], corner[:2])
-        moved = stored[:2].copy()
-        moved[0, 2] += 3.0
-        registration = section.transform_from(moved, note="shifted", digest=section.digest)
-        assert np.allclose(registration.matrix, moved, atol=1e-6)
-        assert np.allclose(section.native_xy(registration.matrix), here + [3.0, 0.0], atol=1e-6)
-        assert np.allclose(registration.map, here + [3.0, 0.0], atol=1e-6)
-        turned = registration.transform
-        assert turned is not None and turned.params is not None and turned.note == "shifted"
-        again = from_params(section, turned.params, note="shifted")
-        assert np.allclose(again.matrix, registration.matrix) and again.transform == turned
-        on_section = section.plane.sample("annotation", xy=here)
-        assert on_section.shape == (height, width)
-        inside = section.plane.sample("annotation") > 0
-        assert (
-            abs(
-                int((on_section > 0).sum()) - int(inside.sum()) / abs(np.linalg.det(stored[:2, :2]))
-            )
-            < 0.05 * (on_section > 0).sum()
+        spacing_um = section.spacing_mm * 1000.0
+        small = section.raster(long_edge=40)
+        coarse = section.raster(um_per_px=spacing_um * 2.0)
+        channel = section.raster(section.channels[0], long_edge=max(section.file_size))
+        assert max(small.array.shape[:2]) == 40
+        assert coarse.spacing[0] * 1000.0 == pytest.approx(spacing_um * 2.0, rel=0.02)
+        assert sorted(channel.array.shape[:2]) == sorted(section.file_size)
+        corners = np.array([[0.0, 0.0], [10.0, 5.0], [3.0, 30.0]])
+        for held in (small, coarse, channel):
+            there = section.transform_points(corners, src=held, dst="fixed")
+            back = section.transform_points(there, src="fixed", dst=held)
+            assert np.allclose(back, corners, atol=1e-9)
+        on_file = section.transform_points(corners, src="fixed", dst=channel)
+        assert np.allclose(
+            section.transform_points(corners, src="fixed", dst="file"),
+            section.transform_points(on_file, src=channel, dst="file"),
+            atol=1e-9,
         )
-        with refused(match="2x3"):
-            section.native_xy(np.eye(2))
+        moved = np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
+        moved[0, 2] += 2.5
+        assert np.allclose(section.transform_from(moved).matrix, moved[:2], atol=1e-6)
+        labels = section.plane.sample("annotation", xy=section.native_xy(moved[:2]))
+        assert labels.shape == section.native_xy().shape[:2] and (labels > 0).any()
+        assert np.allclose(section.native_xy(stride=2), section.native_xy()[::2, ::2])
+        for wrong in (
+            lambda: section.native_xy(np.eye(2)),
+            lambda: section.native_xy(warp="bogus"),
+            lambda: section.native_xy(stride=0),
+            lambda: section.raster(long_edge=40, um_per_px=20.0),
+            lambda: section.raster(section.channels[0], images=[section.channels[0]]),
+            lambda: section.deformation_from(np.zeros((3, 3, 2))),
+            lambda: section.transform_points([[10.0, 10.0]], src="canvas", dst="atlas_um"),
+        ):
+            with refused(match="."):
+                wrong()
 
 
-def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
+def test_a_scripts_own_pictures_are_saved_as_look_saves_its_own() -> None:
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [SECTION])
-        pictures = job.pictures
-        before = job.status()["rows"]
-        candidates = [POSITIONS[SECTION] + step for step in (0.0, 0.05)]
-        section = job.section(SECTION)
-        tiles = [section.placed_at(mm).picture() for mm in candidates]
-        sheet = pictures.sheet(tiles, labels=[f"{mm:.2f} mm" for mm in candidates], title="depths")
-        assert all(tile.number is None and tile.path is None for tile in tiles)
-        saved = pictures.show(sheet)
-        assert len(saved) == 1 and isinstance(saved[0], Picture)
-        assert saved[0].path.is_file() and saved[0].number > 0
-        assert NOT_WRITTEN in saved[0].caption and f"{candidates[1]:.2f} mm" in saved[0].caption
-        view = json.loads((saved[0].path.parent / "view.json").read_text(encoding="utf-8"))
+        pictures, section = job.pictures, job.section(SECTION)
+        before = job.status().rows
+        candidate = pictures.show(section.overlay(section.placed_at(0.12)))[0]
+        view = json.loads((candidate.path.parent / "view.json").read_text(encoding="utf-8"))
         assert view["tool"] == "script" and view["sections"] == [SECTION]
-        assert view["extra"] == {"registrations": {}}
-        cropped = job.zoom(picture=saved[0].number, box=[10, 10, 120, 120])
-        assert cropped["status"] == "ok", cropped
-
-        alone = pictures.show(section.overlay(section.placed_at(0.12)))[0]
-        assert NOT_WRITTEN in alone.caption
-        folder = alone.path.parent
-        assert {"labels.tif", "borders.png", "view.json"} <= {p.name for p in folder.iterdir()}
+        assert view["arguments"]["unwritten"] and "NOT written" in candidate.caption
         standing = pictures.show(section.overlay())[0]
-        assert NOT_WRITTEN not in standing.caption
+        assert "NOT written" not in standing.caption and pictures.show(standing) == [standing]
         looked = job.look(mode="overlay", sections=[SECTION])
         assert standing.image.size == looked.pictures[0].image.size
-        assert looked.pictures[0].number == looked["pictures"][0]["id"]
-        assert looked["pictures"][0]["path"] == str(looked.pictures[0].path)
-        assert pictures.show(standing) == [standing]
-        where = standing.atlas_um()
-        assert where.shape == (standing.image.height, standing.image.width, 3)
-        assert np.allclose(where, looked.pictures[0].atlas_um(), equal_nan=True)
-        again = pictures.saved(standing.number)
-        assert again.path == standing.path and again.image.size == standing.image.size
-        with refused(match="not saved"):
-            section.overlay().atlas_um()
-
-        both = pictures.show([alone.image, standing.image])
-        assert len(both) == 2 and both[1].number == both[0].number + 1
-        of_saved = pictures.sheet([alone, standing], labels=["found", "as it stands"])
-        tiled = pictures.show(of_saved)[0]
-        recipe = json.loads((tiled.path.parent / "view.json").read_text(encoding="utf-8"))["recipe"]
-        assert [tile["picture"] for tile in recipe["tiles"]] == [alone.number, standing.number]
-        assert job.zoom(picture=tiled.number, box=[10, 30, 100, 120])["status"] == "ok"
-
         own = np.zeros((40, 60), dtype=np.float32)
         own[10:30, 20:40] = 7.0
         mine = pictures.show(
-            pictures.sheet([own, own > 0, Image.new("RGB", (60, 40), "red")], labels=["a", "b"]),
-            caption="three of my own",
+            [pictures.sheet([own, own > 0, Image.new("RGB", (60, 40), "red")]), own],
+            caption="my own",
             sections=[SECTION],
-        )[0]
-        assert "three of my own" in mine.caption and mine.path.is_file()
-        assert np.asarray(array_tile(own)).max() == 255
-        named = pictures.show(Image.new("RGB", (30, 20)), sections=[SECTION])[0]
-        assert json.loads((named.path.parent / "view.json").read_text(encoding="utf-8"))[
-            "sections"
-        ] == [SECTION]
-        moved = pictures.show(
-            pictures.positioning_picture(
-                list(POSITIONS), registrations=[job.section("s1").placed_at(0.17)]
-            )
         )
-        assert moved and all(NOT_WRITTEN in item.caption for item in moved)
-        pages = pictures.sheets([own] * (MAX_TILES + 1))
-        assert [page.caption.split(":")[0] for page in pages] == [
-            f"{MAX_TILES + 1} pictures, page 1 of 2",
-            f"{MAX_TILES + 1} pictures, page 2 of 2",
-        ]
+        assert mine[1].number == mine[0].number + 1 and "my own" in mine[0].caption
+        assert np.asarray(mine[1].image).max() == 255
         with refused(match="at least one"):
             pictures.sheet([])
         with refused(match="uint8"):
             pictures.sheet([np.zeros((2, 2, 2))])
-        assert job.status()["rows"] == before
+        assert job.status().rows == before
 
 
-def test_raster_frames_and_fit_frame_maps() -> None:
-    with slab_job(
-        positions=POSITIONS, orientation={SECTION: {"rotation_deg": 90, "flip": True}}
-    ) as job:
-        turned = adjusted(job.section(SECTION), rotate_deg=5.0, scale=(1.05, 1.0))
-        assert job.write([turned]).ok
+def test_points_go_through_a_registration_not_written_at_its_own_plane() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [SECTION])
         section = job.section(SECTION)
-        frame = section
-        assert section.spacing_um == pytest.approx(section.spacing_mm * 1000.0)
-        assert section.spacing_um > 0.0
-        assert section.affine is not None
-
-        strided = frame.native_xy(stride=2)
-        assert np.allclose(strided, frame.native_xy()[::2, ::2])
-        with refused():
-            frame.native_xy(warp="bogus")
-        with refused():
-            frame.native_xy(stride=0)
-
-        r_small = section.raster(long_edge=40)
-        r_um = section.raster(um_per_px=frame.spacing_um * 2.0)
-        r_raw = section.raster(raw=True, oriented=False)
-        r_chan = section.raster(section.channels[0], oriented=False)
-        assert max(r_small.array.shape[:2]) == 40
-        assert r_um.spacing[0] * 1000.0 == pytest.approx(frame.spacing_um * 2.0, rel=0.02)
-        assert r_raw.array.shape[:2] == (section.file_size[1], section.file_size[0])
-        assert r_chan.array.shape[:2] == r_raw.array.shape[:2]
-        corners = np.array([[0.0, 0.0], [10.0, 5.0], [3.0, 30.0]])
-        for held in (r_small, r_um, r_raw, r_chan):
-            there = section.transform_points(corners, src=held, dst="fixed")
-            assert np.allclose(
-                section.transform_points(there, src="fixed", dst=held), corners, atol=1e-9
-            )
-        assert np.allclose(
-            section.transform_points(corners, src="fixed", dst="file"),
-            section.transform_points(
-                section.transform_points(corners, src="fixed", dst=r_raw), src=r_raw, dst="file"
-            ),
-            atol=1e-9,
-        )
-        with refused():
-            section.raster(long_edge=40, um_per_px=20.0)
-        with refused():
-            section.raster(section.channels[0], images=[section.channels[0]])
-
+        width, height = section.fixed_size
+        fit = np.array([[0.0, 0.0], [width - 1.0, height - 1.0], [width / 3, height / 2]])
         moved = section.fixed_to_moving.copy()
-        moved[0, 2] += 2.5
-        moved_3 = np.vstack([moved, [0.0, 0.0, 1.0]])
-        prop3 = section.transform_from(moved_3, digest=frame.digest)
-        assert np.allclose(prop3.matrix, moved, atol=1e-6)
-
-        expected_xy = frame.native_xy(moved)
-        prop_ori = section.deformation_from(expected_xy, digest=frame.digest)
-        assert np.allclose(prop_ori.map, expected_xy, atol=1e-5)
-
-        written = job.write([prop_ori])
-        assert SECTION in written.written
-        frame_warped = job.section(SECTION)
-        assert np.allclose(frame_warped.native_xy(warp="applied"), expected_xy, atol=1e-3)
-        assert np.allclose(
-            frame_warped.native_xy(warp="linear"), frame.native_xy(warp="linear"), atol=1e-5
+        moved[0, 2] += 3.0
+        registration = section.transform_from(moved)
+        native = section.transform_points(fit, src="fixed", dst="native")
+        shifted = section.transform_points(
+            fit, src="fixed", dst="native", registration=registration
         )
-        assert np.allclose(
-            frame_warped.native_xy(warp="applied", stride=2),
-            frame_warped.native_xy(warp="applied")[::2, ::2],
+        assert np.allclose(shifted, native + np.array([3, 0]))
+        here, there = (
+            section.transform_points(fit, src="fixed", dst="atlas_um", registration=held)
+            for held in (registration, registration.at(position_mm=POSITIONS[SECTION] + 0.1))
         )
-        with refused():
-            section.deformation_from(np.zeros((3, 3, 2)))
+        assert not np.allclose(here, there)
+        warp = section.deformation_from(registration.map)
+        with refused(match="displacement field is not inverted"):
+            section.transform_points(here, src="atlas_um", dst="fixed", registration=warp)
+        with refused(match="got 'pixels'"):
+            section.transform_points(np.zeros((1, 2)), src="pixels", dst="fixed")
+        with refused(match="xy in atlas_um is"):
+            section.transform_points(np.zeros((1, 2)), src="atlas_um", dst="fixed")

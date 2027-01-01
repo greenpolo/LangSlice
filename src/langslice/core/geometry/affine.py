@@ -1,14 +1,21 @@
-"""In-plane affines: the matrix builders and the normalized six-number convention."""
+"""In-plane affines between pixel grids."""
 
 from __future__ import annotations
 
 import math
-from typing import Any
+from dataclasses import dataclass
 
 import numpy as np
+import numpy.typing as npt
 from PIL import Image
 
-IDENTITY_PARAMS = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+
+def affine_grid(matrix: np.ndarray, size: tuple[int, int], stride: int = 1) -> np.ndarray:
+    """``(H', W', 2)``: the 2x3 (or 3x3) *matrix* at every (*stride*-th) pixel centre of a grid
+    of *size* ``(W, H)``."""
+    m = np.asarray(matrix, dtype=np.float64)
+    y, x = np.mgrid[0 : int(size[1]) : stride, 0 : int(size[0]) : stride].astype(np.float64)
+    return np.stack([m[0, 0] * x + m[0, 1] * y + m[0, 2], m[1, 0] * x + m[1, 1] * y + m[1, 2]], -1)
 
 
 def pixel_center_map(
@@ -16,13 +23,8 @@ def pixel_center_map(
     target_size: tuple[float, float],
     offset: tuple[float, float] = (0.0, 0.0),
 ) -> np.ndarray:
-    """3x3 map of pixel centres from one grid onto a resized (and shifted) grid.
-
-    Pixel centres sit at integer indices (OpenCV's convention), so a resize by
-    ``s`` maps ``x`` to ``s * x + (s - 1) / 2``; each axis keeps its own
-    factor, and *offset* adds padding or a placement on a larger canvas, in
-    target pixels.
-    """
+    """3x3 map of pixel centres (at integers) from one grid onto a resized grid shifted by
+    *offset* target pixels: ``x -> s * x + (s - 1) / 2`` per axis."""
     sx, sy = target_size[0] / source_size[0], target_size[1] / source_size[1]
     return np.array(
         [
@@ -37,20 +39,16 @@ def pixel_fraction_map(
     size: tuple[int, int],
     box: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0),
 ) -> np.ndarray:
-    """3x3 map from the pixel centres of a *size* image onto fractions of the
-    *box* (x0, y0, x1, y1) it shows: pixel ``x`` sits at ``x0 + (x + 0.5) * (x1
-    - x0) / width``.
-    """
+    """3x3 map from the pixel centres of a *size* image onto fractions of the *box* it
+    shows: pixel ``x`` at ``x0 + (x + 0.5) * (x1 - x0) / width``."""
     (cols, rows), (x0, y0, x1, y1) = size, box
     sx, sy = (x1 - x0) / cols, (y1 - y0) / rows
     return np.array([[sx, 0.0, x0 + 0.5 * sx], [0.0, sy, y0 + 0.5 * sy], [0.0, 0.0, 1.0]])
 
 
-def orientation_matrix(size: tuple[int, int], rotation_deg: int, flip: bool) -> np.ndarray:
-    """3x3 on ``[x, y, 1]``: pixel centres of an unturned render of *size* (width,
-    height) onto the render as turned and flipped (ROTATE first, then FLIP;
-    PIL's quarter turns are counter-clockwise).
-    """
+def orientation_matrix(size: tuple[int, int], rotation_deg: int, *, flip: bool) -> np.ndarray:
+    """3x3: pixel centres of an unturned render of *size* onto the render turned (PIL's
+    counter-clockwise quarter turns) and then flipped."""
     width, height = float(size[0]), float(size[1])
     rotation = int(rotation_deg) % 360
     if rotation == 90:
@@ -75,12 +73,10 @@ def turned(size: tuple[int, int], rotation_deg: int) -> tuple[int, int]:
     return (size[1], size[0]) if int(rotation_deg) % 180 == 90 else (size[0], size[1])
 
 
-def orientation_fractions(rotation_deg: int, flip: bool) -> np.ndarray:
-    """3x3 on ``[fx, fy, 1]``: :func:`orientation_matrix` on fractions of a
-    section as stored (0 to 1 edge to edge).
-    """
+def orientation_fractions(rotation_deg: int, *, flip: bool) -> np.ndarray:
+    """3x3: :func:`orientation_matrix` on fractions (0 to 1 edge to edge)."""
     unit = pixel_fraction_map((1, 1))
-    return unit @ orientation_matrix((1, 1), rotation_deg, flip) @ np.linalg.inv(unit)
+    return unit @ orientation_matrix((1, 1), rotation_deg, flip=flip) @ np.linalg.inv(unit)
 
 
 def resize_long_edge(image: Image.Image, long_edge: int) -> Image.Image:
@@ -96,148 +92,31 @@ def resize_long_edge(image: Image.Image, long_edge: int) -> Image.Image:
     )
 
 
-def affine_matrix(
-    *,
-    rotation_deg: float,
-    scale_x: float,
-    scale_y: float,
-    translate_x: float,
-    translate_y: float,
-    size: tuple[int, int],
-    pivot: tuple[float, float] | None = None,
-    shear: float = 0.0,
-) -> np.ndarray:
-    """A 2x3 affine from affine parameters, about the centre of a *size* image."""
-    width, height = size
-    cx, cy = (width / 2.0, height / 2.0) if pivot is None else (float(pivot[0]), float(pivot[1]))
-    rad = math.radians(rotation_deg)
-    cos_t, sin_t = math.cos(rad), math.sin(rad)
-    a, b = cos_t * scale_x, sin_t * scale_y
-    c, d = -sin_t * scale_x, cos_t * scale_y
-    if shear:
-        b += cos_t * shear * scale_x
-        d -= sin_t * shear * scale_x
-    return np.array(
-        [
-            [a, b, cx - (a * cx + b * cy) + translate_x * width],
-            [c, d, cy - (c * cx + d * cy) + translate_y * height],
-        ],
-        dtype=np.float64,
-    )
+@dataclass(frozen=True)
+class AffineParts:
+    """A 2x3 affine's linear part as :func:`decompose_affine` reads it, rounded."""
+
+    rotation_deg: float
+    scale_x: float
+    scale_y: float
+    shear: float
+    mirrored: bool
 
 
-def physical_affine_matrix(
-    *,
-    rotation_deg: float,
-    scale_x: float,
-    scale_y: float,
-    translate_x_mm: float,
-    translate_y_mm: float,
-    size: tuple[int, int],
-    um_per_px: float,
-    pivot: tuple[float, float] | None = None,
-    shear: float = 0.0,
-) -> np.ndarray:
-    """:func:`affine_matrix` with the shifts given in MILLIMETRES.
-
-    The registration-software convention (ABBA's): rotation in degrees about
-    the frame's centre, unitless per-axis scales, translations in mm on a frame
-    whose pixels are *um_per_px* micrometres wide. One millimetre is ``1000 /
-    um_per_px`` pixels at any frame size, so the same numbers mean the same
-    displacement at any working resolution.
-
-    *pivot* is the rotation/scale centre in pixels of *size*; ``None`` is the
-    frame's centre. The SAME numbers build the same map on the section's frame
-    and on the padded canvas around it, as long as the pivot is expressed in
-    whichever frame *size* names.
-    """
-    if um_per_px <= 0:
-        raise ValueError("um_per_px must be positive")
-    px_per_mm = 1000.0 / float(um_per_px)
-    width, height = size
-    return affine_matrix(
-        rotation_deg=rotation_deg,
-        scale_x=scale_x,
-        scale_y=scale_y,
-        translate_x=translate_x_mm * px_per_mm / width,
-        translate_y=translate_y_mm * px_per_mm / height,
-        size=size,
-        pivot=pivot,
-        shear=shear,
-    )
-
-
-def decompose_affine(params_or_matrix: Any, size: tuple[int, int] | None = None) -> dict[str, Any]:
-    """A 2x3 affine as the numbers a human reads: rotation, scale, shear, shift.
-
-    Accepts the normalized 6-vector ``[a, b, tx, c, d, ty]`` or a 2x3 matrix.
-    The decomposition is ``M = R(rotation) . [[sx, shear*sx], [0, sy]]`` read
-    back out by QR: ``scale_x`` is the length of the first column,
-    ``rotation_deg`` its angle (counter-clockwise on screen, the
-    :func:`affine_matrix` convention), ``shear`` the residual x/y coupling in
-    units of ``scale_x``, and ``scale_y`` the determinant over ``scale_x``, so
-    it goes NEGATIVE exactly when the map includes a reflection. ``mirrored``
-    reports that determinant sign on its own.
-
-    A normalized 6-vector lives in a fractional frame (x/width, y/height),
-    anisotropic on a non-square image: a pure 5-degree rotation reads as 7
-    degrees plus shear there. Pass *size* to decompose in the pixel frame
-    instead.
-
-    Translations come back as the input's own ``tx``/``ty``, which for the
-    normalized 6-vector are FRACTIONS of width and height (hence
-    ``translate_x_frac``): a 0.15 mm shift on a 20 mm-wide frame reads as
-    0.0075.
-    """
-    values = np.asarray(params_or_matrix, dtype=np.float64).reshape(2, 3)
-    (a, b, tx), (c, d, ty) = values[0], values[1]
-    if size is not None:
-        width, height = float(size[0]), float(size[1])
-        b, c = b * width / height, c * height / width
+def decompose_affine(matrix: npt.ArrayLike) -> AffineParts:
+    """A 2x3 affine's linear part as rotation, scales and shear: ``M = R(rotation) . [[sx,
+    shear*sx], [0, sy]]`` by QR, ``scale_y`` negative exactly when it mirrors."""
+    values = np.asarray(matrix, dtype=np.float64).reshape(2, 3)
+    (a, b, _tx), (c, d, _ty) = values[0], values[1]
     scale_x = float(math.hypot(a, c))
     determinant = float(a * d - b * c)
     rotation = math.degrees(math.atan2(-c, a)) if scale_x > 0 else 0.0
     shear = float((a * b + c * d) / (scale_x**2)) if scale_x > 0 else 0.0
     scale_y = determinant / scale_x if scale_x > 0 else 0.0
-    return {
-        "rotation_deg": round(rotation, 3),
-        "scale_x": round(scale_x, 4),
-        "scale_y": round(scale_y, 4),
-        "shear": round(shear, 4),
-        "translate_x_frac": round(float(tx), 4),
-        "translate_y_frac": round(float(ty), 4),
-        "mirrored": determinant < 0,
-    }
-
-
-def denormalized_affine(params: Any, size: tuple[int, int]) -> np.ndarray:
-    """The inverse of :func:`normalized_affine`: six numbers back to pixels.
-
-    A stored transform is drawn from these: the six numbers are exact, where
-    the reported affine parameters (shear included) are rounded.
-    """
-    a, b, tx, c, d, ty = (float(v) for v in params)
-    width, height = float(size[0]), float(size[1])
-    return np.array(
-        [[a, b * width / height, tx * width], [c * height / width, d, ty * height]],
-        dtype=np.float64,
+    return AffineParts(
+        rotation_deg=round(rotation, 3),
+        scale_x=round(scale_x, 4),
+        scale_y=round(scale_y, 4),
+        shear=round(shear, 4),
+        mirrored=determinant < 0,
     )
-
-
-def normalized_affine(matrix: np.ndarray, size: tuple[int, int]) -> list[float]:
-    """A pixel-space 2x3 as the resolution-independent ``[a, b, tx, c, d, ty]``.
-
-    Source and destination are expressed in fractions of *size*, which they
-    share (the atlas mask is built at the resized section's size), so the
-    result applies to the section at any resolution.
-    """
-    width, height = size
-    (a, b, tx), (c, d, ty) = matrix[0], matrix[1]
-    return [
-        float(a),
-        float(b) * height / width,
-        float(tx) / width,
-        float(c) * width / height,
-        float(d),
-        float(ty) / height,
-    ]

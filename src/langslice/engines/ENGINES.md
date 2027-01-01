@@ -1,10 +1,74 @@
 # LangSlice's engines: what each is, what its paper showed, what LangSlice's tests found
 
-Read this before you choose one of these engines for a section. Each engine's call and
-arguments are in `help(name)`; this file says what the engine is built to do
-and where it fails.
+Read this before you choose one of these engines for a section. It gives each call's arguments,
+then what each engine is built to do and where it fails; a method's own settings are in
+`help(name)`.
 Paper numbers come from each method's own publication, scored the authors' way, and do not
 compare across papers.
+
+## The calls
+
+Each call fits every section given (a `Section` or a list of them) and returns registrations not
+written; every argument holds for every section, and a setting of one section's own is a call of
+its own. A failed section is in `.failed` with its refusal, which says why.
+
+`langslice.engines.register(sections, method, ...)`:
+- *method*: any object with `register(fixed, moving, ...)`, a solver of your own included; its
+  `parallel_fits`, where it has one, is how many fits run together on threads.
+- *fixed*: a section image's name, a list of names (stacked as channels), an `Image` in the
+  section's millimetres or a fixed image grid array (channels last for several).
+- *moving*: an atlas image's name, `annotation`, a volume on the atlas grid (each through
+  `job.atlas.reslice(plane, image=...)`), an array on the plane's native pixels (that reslice's
+  shape, channels last for several) or an `Image` in atlas micrometres. Anything else a fit
+  should compare (an edge channel, intensities brought to 0..1, a coarser grid) is an image or
+  array you make and give here.
+- *initial_transform*: None (the section's placement), a `Transform`, a registration holding a
+  transform (`section.transform_from(matrix)`), or `"current"` (placement and deformation).
+- *fixed_mask*: a fixed image grid array (bool, or weights in 0..1) or an `Image`;
+  *moving_mask*: a bool array on the section's native plane (`section.plane.mask(regions)`) or
+  an `Image`. No mask by default.
+- *damage*: the section's marked damage (`mark_damage`), widened by `damage_margin_um(section)`,
+  is left out of the moving side: the method's moving mask is *moving_mask* (every pixel without
+  one) times 0 there. False compares the marked regions too.
+- *metric*, *weights*: as the method takes them, one entry per channel for a sequence.
+
+A section fails when its inputs cannot be made, the method fails, or its result cannot be
+stored. An exception the method raises that is not a fit's failure (a bug in a method of your
+own) is raised as it is.
+
+`langslice.engines.spomialign(sections, ...)` starts from each section's written placement and
+loads the model once:
+- *fit*: `affine` or `rigid` (the section's transform) or `warp` (a deformation, on what
+  *initial_transform* names).
+- *section_image*, *atlas_image*: names, or images of your own as `register` takes them (a fixed
+  image grid array or an `Image` in the section's millimetres, 0..255 as `section.image` gives,
+  one grey channel: a cell-density image fits as a stain does; an atlas-grid volume or an
+  `Image` in atlas micrometres).
+- *mask*: a fixed image grid array (bool, or weights in 0..1); matches outside it are dropped.
+  The section's marked damage is always left out.
+- *matches*: how many of the most confident matches are fitted.
+- *max_match_shift_um*: matches that move tissue further than this from where the fit starts are
+  dropped (None keeps all). SPOmiAlign rejects no outliers of its own, and one confident false
+  match across the section throws the warp there by millimetres; give the largest error the
+  start can have.
+- *initial_transform*: the warp starts on `"current"` (the section's registration, its
+  deformation included; the warp is added to it) or `"linear"` (its linear placement alone; the
+  warp replaces the deformation it holds, the way to fit a bad warp again). A transform written
+  again unchanged keeps the deformation.
+- *smoothness_um*: the warp's Gaussian sigma.
+- *atlas_window*: the percentiles of the atlas image inside the brain that map to black and to
+  white.
+- *device*: `auto` (the first GPU torch sees, else the CPU), `cpu`, `cuda` or a numbered GPU.
+
+`langslice.engines.deepslice(sections, ...)` runs DeepSlice once over the sections. Each
+registration holds at DeepSlice's plane (`position_mm`, the stack's voted `angles`) and is the
+section's in-plane transform read there; `section.placed_at(position)` keeps the position alone.
+A section DeepSlice placed nowhere is in `.failed`.
+- *order*: every section anterior to posterior, when the cutting order is known.
+- *bad_sections*: left out of DeepSlice's vote (None: those with marked damage).
+- *ensemble*: average DeepSlice's two mouse networks (the paper's model and its default).
+- *long_edge*: the long edge in pixels of the image written for DeepSlice, which shrinks it to
+  299 itself.
 
 ## Warps the agents wrote themselves
 
@@ -50,17 +114,16 @@ helps the local fits (Elastix, FireANTs) more than SPOmiAlign.
 
 Before every `register` call, LangSlice says on standard error what the call will cost on this
 computer: the time of a fit and of the call, and the RAM and GPU memory a fit adds, from a short
-trial of the method on the first section or from earlier fits of the same method (its own settings
-first).
-It warns of a call estimated at more than an hour, or a fit that needs more RAM than is free,
-on the same line, and runs it. `langslice.engines.estimate(sections, method, ...)`
-takes `register`'s arguments and returns the estimate without fitting. The table below is one
-machine's measurements.
+trial of the method on the first section, kept for later calls of the same settings at a similar
+image size and length. A method with no iterations to cut is not estimated. It warns of a call
+estimated at more than an hour, or a fit that needs more RAM than is free, on the same line, and
+runs it; `LANGSLICE_ESTIMATES=off` stops the estimate. The table below is one machine's
+measurements.
 
 Measured on 2026-12-17 on dev b1e27149, the Elastix affine's CPU row again on dev
 1100c4aa (Intel Core Ultra 9 285K, 24 cores, 127 GB RAM, RTX 5090 32 GB). The fits ran in the calling process on the rat sections of Kondo F23, one at a time, with
-no other job on the machine. The library is still being optimized, so check `machine` and time a
-section yourself when it matters.
+no other job on the machine. The library is still being optimized, so time a section yourself
+when it matters.
 
 How the columns were measured:
 - Seconds per section are steady-state, after the first call has loaded its model and code.
@@ -83,8 +146,8 @@ Reading it:
   - Elastix, FireANTs and DeepSlice run at seconds a section.
   - SPOmiAlign at half a minute to a minute; it needs about 10 GB of RAM.
 - **On a small GPU:** SPOmiAlign needs about 6 GB of GPU memory. FireANTs fits in 1 GB.
-- **On a large GPU:** the engine service runs several fits at once (`machine` shows the GPU
-  slots), so one call over many sections costs less than many calls.
+- **On a large GPU:** the engine service runs several fits at once (the launch prompt says
+  how many), so one call over many sections costs less than many calls.
 - **Threads:** the Elastix affine, FireANTs and SPOmiAlign were 1.2 to 4.4 times slower on 4
   threads than on 24.
 - **DeepSlice** runs only on the Allen mouse atlas cut coronally; LangSlice refuses it on any

@@ -130,10 +130,10 @@ def test_the_agent_reads_the_window_with_project_show_and_window(
     folder, projects, jobs = _lists(tmp_path)
     path = tmp_path / "window.json"
     monkeypatch.setenv("LANGSLICE_WINDOW", str(path))
-    shown: dict[str, Any] = call(str(folder), "show", []).to_dict()["result"]
+    shown: dict[str, Any] = call(str(folder), "show", []).result
     assert shown["window"] == {"open": False}
     Looking(path).report({"page": "setup", "step": "agents", "project": 0}, projects, jobs)
-    shown = call(str(folder), "show", []).to_dict()["result"]
+    shown = call(str(folder), "show", []).result
     assert shown["window"]["says"] == "On the Agents step of Exp12."
     assert shown["window"]["project"] == str(folder)
     assert main(["window"]) == 0

@@ -55,7 +55,7 @@ Node. How the window works is in `docs/developers/gui.md`.
   by watching project files and job folders' files: no socket, no relay, no
   import of a run. It
   reads a job as the agent CLI does, never opens it, and nothing imports it but
-  `cli/gui.py`.
+  `cli/parser.py`.
 - It changes no registration. Its only writes: the review
   comments (`review.json`, through `job.review`) and the Export panel (a job's
   `exports/` folder, its `sections/` maps and its `registration.json`, never

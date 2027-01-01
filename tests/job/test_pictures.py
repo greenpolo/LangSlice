@@ -1,148 +1,166 @@
-"""A picture is one type wherever it is held, and it is saved one way.
-
-A tool's reply gives its pictures as saved ``Picture`` objects.
-"""
+"""Pictures a script asks for: look's modes and options, a zoom on a box or a region, an overlay
+unwarped under its borders, sheets of any size, pictures at other planes that write nothing,
+numbers apart across handles, and the same pictures however many cores draw them."""
 
 from __future__ import annotations
 
-import threading
+import json
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import numpy as np
 import pytest
+from PIL import Image
 
+import langslice
+from langslice.core.atlas.planes import SlicePlane
 from tests.refusals import refused
-from tests.slab_job import POSITIONS, slab_job
+from tests.registration_calls import elastix
+from tests.slab_job import POSITIONS, opened_again, place_affine, slab_job
 
 FIRST, SECOND, THIRD = POSITIONS
+TILTED = {"pitch_deg": 4.0, "yaw_deg": -3.0}
+BOX = [10, 10, 120, 120]
 
 
-def test_a_replys_pictures_are_saved_pictures_a_sheet_takes() -> None:
+def test_an_overlay_takes_looks_options_and_draws_the_section_unwarped() -> None:
     with slab_job(positions=POSITIONS) as job:
-        looked = job.look(mode="overlay", sections=[FIRST, SECOND], sheet=False)
-        assert len(looked.pictures) == 2
-        assert all(
-            picture.path is not None and picture.path.is_file() for picture in looked.pictures
-        )
-        assert [picture.number for picture in looked.pictures] == [
-            entry["id"] for entry in looked["pictures"]
-        ]
-        sheet = job.pictures.show(job.pictures.sheet(looked.pictures, labels=["a", "b"]))[0]
-        assert sheet.number == looked.pictures[1].number + 1
-        assert job.zoom(picture=sheet.number, box=[10, 30, 100, 120])["status"] == "ok"
-        idle = job.status()
-        assert idle.pictures == [] and "pictures" not in idle
-
-
-def test_a_mirrored_transform_keeps_its_size_in_the_planes_picture() -> None:
-    from types import SimpleNamespace
-
-    from langslice.core.pictures.look import section_size
-
-    def held(scale_x: float, scale_y: float) -> Any:
-        parameters = SimpleNamespace(scale_x=scale_x, scale_y=scale_y)
-        return SimpleNamespace(transform=SimpleNamespace(physical=parameters))
-
-    assert section_size(held(1.2, 1.2)) == pytest.approx(1.2)
-    assert section_size(held(1.2, -1.2)) == pytest.approx(1.2)
-    assert section_size(held(-0.8, 0.8)) == pytest.approx(0.8)
-    assert section_size(SimpleNamespace(transform=None)) == 1.0
+        place_affine(job, [FIRST])
+        section = job.section(FIRST)
+        plain = section.overlay(resolution=400)
+        faint = section.overlay(resolution=400, atlas_opacity=0.0, highlight=["STR"])
+        alone = section.overlay(resolution=400, highlight=["STR"], highlight_only=True)
+        assert plain.image.width == faint.image.width
+        assert not np.array_equal(np.asarray(faint.image), np.asarray(plain.image))
+        assert not np.array_equal(np.asarray(alone.image), np.asarray(faint.image))
+        unwarped = section.overlay(resolution=300, space="section")
+        assert unwarped.image.width == section.raster(long_edge=300).array.shape[1]
+        assert FIRST in unwarped.caption
+        coarse = section.overlay(resolution=300, space="section", depth=2)
+        assert coarse.image.size == unwarped.image.size
+        assert not np.array_equal(np.asarray(coarse.image), np.asarray(unwarped.image))
+        with refused(match="colour"):
+            section.overlay(colour="red")
+        with refused(match="image, images and depth"):
+            section.overlay(space="section", highlight=["STR"])
+        sheet = job.pictures.sheet([plain, faint, alone, unwarped] * 5, columns=10)
+        tile_aspect = plain.image.width / plain.image.height
+        assert sheet.image.width / sheet.image.height == pytest.approx(5 * tile_aspect, rel=0.25)
 
 
 def test_raster_without_pixel_size_uses_the_fit_scale() -> None:
     with slab_job(positions=POSITIONS, pixel_size_um=None) as job:
-        section = job.section("s0.png")
+        section = job.section(FIRST)
         width, height = section.fixed_size
-        raster = section.raster(um_per_px=section.spacing_um)
-        assert raster.array.shape[:2] == (height, width)
-        coarser = section.raster(um_per_px=2 * section.spacing_um)
+        same = section.raster(um_per_px=section.spacing_mm * 1000.0)
+        assert same.array.shape[:2] == (height, width)
+        coarser = section.raster(um_per_px=2000.0 * section.spacing_mm)
         assert abs(max(coarser.array.shape[:2]) - max(width, height) / 2) <= 1
 
 
-def test_look_names_atlas_layers_when_borders_is_asked_as_a_layer() -> None:
-    """Pairs round 2: asking ``layers=["borders"]`` is refused, naming ``atlas_layers``."""
-    with slab_job(positions=POSITIONS) as job, refused("atlas_layers"):
-        job.look(mode="section", sections=[FIRST], layers=["borders"])
+def test_atlas_and_planes_pictures_take_cutting_angles_and_write_none() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        atlas = job.look(mode="atlas", positions_mm=[0.15], cutting_angles=TILTED)
+        assert "yaw -3" in atlas.pictures[0].caption
+        planes = job.look(
+            mode="planes", sections=[FIRST], positions_mm=[0.05, 0.15], cutting_angles=TILTED
+        )
+        caption = planes.pictures[0].caption
+        assert "one scale" in caption and "0.15 mm" in caption
+        angles = [(0, 0), (3, 0)]
+        assert len(job.pictures.planes(FIRST, positions_mm=[0.05, 0.1], angles=angles)) == 2
+        with refused(match="cutting_angles"):
+            job.look(mode="overlay", cutting_angles=TILTED)
+        with refused(match="takes"):
+            job.look(mode="section", sections=[FIRST], atlas_layers=["borders"])
+        with refused(match="planes"):
+            job.look(mode="planes", sections=[], positions_mm=[0.05])
+        assert job.status().cutting_angles_deg == {"pitch": 0.0, "yaw": 0.0}
 
 
-def drawn(looked: Any) -> list[tuple[str, tuple[int, int], bytes]]:
-    """Every picture of *looked* in its order: its caption, size and pixels."""
-    return [
-        (picture.caption, picture.image.size, picture.image.tobytes())
-        for picture in looked.pictures
-    ]
+def correlation(first: Image.Image, second: Image.Image) -> float:
+    a, b = (np.asarray(held.convert("L"), float).ravel() for held in (first, second))
+    a, b = a - a.mean(), b - b.mean()
+    return float(a @ b / np.sqrt((a @ a) * (b @ b)))
+
+
+def window(reply: Any) -> None:
+    """The zoom window a reply's first picture saved in its ``view.json`` is ordered."""
+    view = Path(reply.pictures[0].path).parent / "view.json"
+    x0, y0, x1, y1 = json.loads(view.read_text(encoding="utf-8"))["recipe"]["args"]["zoom"]
+    assert 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1
+
+
+def test_a_zoom_draws_the_box_of_the_unzoomed_picture_again_and_saves_its_window() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        whole = job.look(mode="overlay", sections=[FIRST]).pictures[0]
+        zoomed = job.look(mode="overlay", sections=[FIRST], zoom=BOX)
+        shown = zoomed.pictures[0]
+        assert shown.number is not None and shown.number > (whole.number or 0)
+        width = shown.image.width
+        content = shown.image.crop((0, 0, width, width))
+        for box, at_least, at_most in ((BOX, 0.6, 1.0), ((150, 100, 260, 210), -1.0, 0.3)):
+            crop = whole.image.crop(tuple(box)).resize((width, width))
+            assert at_least <= correlation(content, crop) <= at_most
+        window(zoomed)
+        window(job.look(mode="section", sections=[FIRST], zoom=BOX))
+        window(job.look(mode="atlas", positions_mm=[0.15], zoom=BOX))
+        small = job.look(mode="overlay", sections=[FIRST], region="CTX", resolution=300)
+        assert small.pictures[0].image.width == 300
+        with refused(match="one section"):
+            job.look(mode="overlay", zoom=BOX)
+        with refused(match="no area"):
+            job.look(mode="overlay", sections=[FIRST], zoom=[5000, 5000, 6000, 6000])
+        with refused(match="region zooms on one overlay"):
+            job.look(mode="section", sections=[FIRST], region="CTX")
+
+
+def saved(folder: Path) -> set[Path]:
+    """Every file under *folder* but its cache of renders."""
+    held = (path for path in folder.rglob("*") if path.is_file())
+    return {path for path in held if path.relative_to(folder).parts[0] != "cache"}
+
+
+def test_pictures_are_numbered_apart_across_handles_and_a_read_only_job_writes_none() -> None:
+    with slab_job(positions=POSITIONS) as job, langslice.open_job(job.folder) as other:
+        looked = [
+            picture
+            for handle in (job, other, job)
+            for picture in handle.look(mode="section", sections=list(POSITIONS)).pictures
+        ]
+        assert all(picture.path is not None and picture.path.is_file() for picture in looked)
+        numbers = [picture.number for picture in looked]
+        assert numbers == list(range(numbers[0], numbers[0] + len(looked)))
+        sheet = job.pictures.show(job.pictures.sheet(looked[:2], labels=["a", "b"]))[0]
+        assert sheet.number == numbers[-1] + 1 and job.status().pictures == ()
+        before = saved(Path(job.folder))
+        dry = opened_again(job).look(mode="overlay", sections=[FIRST]).pictures
+        assert [(picture.number, picture.path) for picture in dry] == [(sheet.number + 1, None)]
+        assert saved(Path(job.folder)) == before
+
+
+def drawn(job: Any, mode: str, cores: str) -> list[Any]:
+    """Every picture of a look at all sections on *cores*: caption, size and pixels."""
+    with mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": cores}):
+        looked = job.look(mode=mode, sections=list(POSITIONS))
+    return [(held.caption, held.image.size, held.image.tobytes()) for held in looked.pictures]
 
 
 def test_sections_drawn_at_once_are_the_sections_drawn_one_at_a_time() -> None:
-    """The same pictures in the same order whether a look has one core to draw its sections on
-    or several, which draw the sections after the first on threads of the look's own."""
-    from langslice.core.pictures import look as looks
-
-    compose = looks.compose_canvas
-    threads: list[str] = []
-
-    def composed(*args: Any, **kwargs: Any) -> Any:
-        threads.append(threading.current_thread().name)
-        return compose(*args, **kwargs)
-
-    names = list(POSITIONS)
-    with slab_job(positions=POSITIONS) as job, mock.patch.object(looks, "compose_canvas", composed):
-        with mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "1"}):
-            in_turn = drawn(job.look(mode="overlay", sections=names))
-            assert threads == [threading.current_thread().name] * len(names)
-            sections_in_turn = drawn(job.look(mode="section", sections=names))
-        threads.clear()
-        with (
-            mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "8"}),
-            mock.patch.object(looks, "free_memory_gib", return_value=64.0),
-        ):
-            at_once = drawn(job.look(mode="overlay", sections=names))
-            assert threads[0] == threading.current_thread().name and len(threads) == len(names)
-            assert all(name.startswith("look") for name in threads[1:])
-            sections_at_once = drawn(job.look(mode="section", sections=names))
-            threads.clear()
-            with mock.patch.object(looks, "free_memory_gib", return_value=0.001):
-                short_of_memory = drawn(job.look(mode="overlay", sections=names))
-            assert threads == [threading.current_thread().name] * len(names)
-    assert len(in_turn) == len(names)
-    assert at_once == in_turn == short_of_memory
-    assert sections_at_once == sections_in_turn
+    with slab_job(positions=POSITIONS) as job:
+        for mode in ("overlay", "section"):
+            assert drawn(job, mode, "8") == drawn(job, mode, "1")
 
 
-def test_the_first_section_that_fails_is_the_one_a_look_reports() -> None:
-    """Sections drawn at once fail in any order (here the last before the second); the look's
-    refusal is the first one's in the order asked, as when they are drawn in turn."""
-    from langslice.core.pictures import look as looks
-    from langslice.core.refusal import RefusedError
-
-    layers = looks.placement_layers
-    names = list(POSITIONS)
-    last_has_failed = threading.Event()
-
-    def failing(ws: Any, state: Any, record: Any, *args: Any, **kwargs: Any) -> Any:
-        if record.id == names[0]:
-            return layers(ws, state, record, *args, **kwargs)
-        if record.id == names[1]:
-            last_has_failed.wait(timeout=30)
-        else:
-            last_has_failed.set()
-        raise RefusedError(f"{record.id} could not be drawn")
-
-    with (
-        slab_job(positions=POSITIONS) as job,
-        mock.patch.object(looks, "placement_layers", failing),
-    ):
-        last_has_failed.set()
-        with (
-            mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "1"}),
-            refused(f"{names[1]} could not be drawn") as in_turn,
-        ):
-            job.look(mode="overlay", sections=names)
-        last_has_failed.clear()
-        with (
-            mock.patch.dict("os.environ", {"LANGSLICE_CPU_CORES": "8"}),
-            mock.patch.object(looks, "free_memory_gib", return_value=64.0),
-            refused() as at_once,
-        ):
-            job.look(mode="overlay", sections=names)
-    assert at_once.value.facts == in_turn.value.facts
+@pytest.mark.slow
+def test_an_affine_fit_at_a_candidate_plane_writes_nothing() -> None:
+    with slab_job(positions=POSITIONS, tasks=["transform"]) as job:
+        before = job.status().rows
+        own = job.section(FIRST).slice_plane
+        at = SlicePlane(POSITIONS[FIRST] + 0.05, own.pitch_deg, own.yaw_deg)
+        registration = elastix(job.section(FIRST), at=at)[0]
+        assert registration.picture().image.width > 0
+        assert job.status().rows == before
+    assert registration.kind == "affine" and registration.position_mm == at.position_mm
+    assert registration.note.startswith("ElastixAffineRegistration")

@@ -1,4 +1,4 @@
-"""``langslice job FOLDER env``: the job's own Python environment."""
+"""``langslice job FOLDER env`` and ``python``: the job's own Python environment."""
 
 from __future__ import annotations
 
@@ -8,41 +8,35 @@ import site
 import subprocess
 import sys
 import time
-from email.parser import HeaderParser
 from pathlib import Path
-from typing import Any
 
-from langslice.cli.job.envelope import Envelope
+from filelock import FileLock
+from pydantic import JsonValue
+
+from langslice.cli.job.envelope import Envelope, Failed, Ok, emit, invalid
 from langslice.job import library_copy
+from langslice.job.folder.events import CliCall
 from langslice.job.folder.layout import ENV_DIR, JobLayout
-from langslice.runtime.files import remove_tree
+from langslice.job.folder.opening import NoJobError, find
 from langslice.runtime.processes import build, module_command, start_detached
 
-REQUIREMENTS = Path("scripts") / "requirements.txt"
 PARENT_PTH = "_langslice_parent.pth"
-SEEDED = frozenset({"pip", "setuptools", "wheel"})
-INSTALL_TIMEOUT_S = 1800
+ENV_TIMEOUT_S = 1800
+ENV_LOCK = "env.lock"
+READY = ".langslice-ready"
+PYTHON_USAGE = "langslice job FOLDER python SCRIPT [ARGS ...] | python -c CODE"
 
 
 def command(layout: JobLayout, positional: list[str]) -> Envelope:
-    """``env``, ``env install PACKAGE ...`` or ``env remove`` on the job in *layout*."""
-    action, packages = (positional[0], positional[1:]) if positional else ("", [])
-    removing = action == "remove" and not packages
-    if not removing and (action not in ("", "install") or (action == "install" and not packages)):
-        return Envelope.invalid(
-            "env takes nothing, `install PACKAGE [PACKAGE ...]` or `remove`.",
-        )
+    """``env``: the job's environment, made when missing, and its python."""
+    if positional:
+        return invalid("env takes nothing: it makes the job's environment when missing.")
     try:
-        if removing:
-            removed = remove(layout)
-            requirements = str(layout.folder / REQUIREMENTS)
-            return Envelope(result={"removed": removed, "requirements": requirements})
-        built = ensure(layout)
-        if packages:
-            install(layout, packages)
+        ensure(layout)
     except (OSError, subprocess.SubprocessError) as exc:
-        return Envelope.failure(str(exc))
-    return Envelope(result={**describe(layout), "rebuilt_from_requirements": built})
+        return Failed(message=str(exc))
+    run = f"langslice job {layout.folder} python scripts/<script>.py [ARGS ...]"
+    return Ok(result={"python": str(python_of(env_dir(layout))), "run": run})
 
 
 def env_dir(layout: JobLayout) -> Path:
@@ -54,48 +48,36 @@ def python_of(folder: Path) -> Path:
     return folder / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-ENV_LOCK = "env.lock"
-READY = ".langslice-ready"
-
-
-def ensure(layout: JobLayout) -> bool:
-    """Make the job's environment when missing, once under :data:`ENV_LOCK`; True when rebuilt."""
-    from filelock import FileLock
-
+def ensure(layout: JobLayout) -> None:
+    """Make the job's environment when missing, once under :data:`ENV_LOCK`."""
     compile_bytecode()
     if (env_dir(layout) / READY).exists():
-        return False
+        return
     layout.logs_dir.mkdir(parents=True, exist_ok=True)
-    with FileLock(str(layout.logs_dir / ENV_LOCK), timeout=INSTALL_TIMEOUT_S):
-        built = _make(layout)
+    with FileLock(str(layout.logs_dir / ENV_LOCK), timeout=ENV_TIMEOUT_S):
+        _make(layout)
         (env_dir(layout) / READY).touch()
-        return built
 
 
-def _make(layout: JobLayout) -> bool:
+def _make(layout: JobLayout) -> None:
     folder = env_dir(layout)
     if python_of(folder).exists():
-        return False
+        return
     uv = shutil.which("uv")
-    command = (
+    made = (
         [uv, "venv", "--quiet", "--python", sys.executable, str(folder)]
         if uv
         else [sys.executable, "-m", "venv", str(folder)]
     )
-    subprocess.run(command, check=True, capture_output=True, stdin=subprocess.DEVNULL)
+    subprocess.run(made, check=True, capture_output=True, stdin=subprocess.DEVNULL)
     write_paths(layout)
-    requirements = layout.folder / REQUIREMENTS
-    if requirements.is_file() and requirements.read_text(encoding="utf-8").strip():
-        _pip(folder, ["-r", str(requirements)])
-        return True
-    return False
 
 
 def write_paths(layout: JobLayout) -> None:
     """What the job's environment imports: the agent's own copy of the library first when its
     folder holds one (also named by ``LANGSLICE_LIBRARY`` for the processes it starts), then the
-    LangSlice that runs and its environment's packages (:func:`_parent_paths`)."""
-    lines = []
+    LangSlice that runs and its environment's packages."""
+    lines: list[str] = []
     copy = library_copy.library_folder(layout.folder)
     if (copy / library_copy.PACKAGE / "__init__.py").is_file():
         held = str(copy.resolve())
@@ -103,110 +85,28 @@ def write_paths(layout: JobLayout) -> None:
             f"import os; os.environ[{library_copy.ENV_VARIABLE!r}] = {held!r}\n",
             f"import sys; sys.path.insert(0, {held!r})\n",
         ]
-    lines += [f"import site; site.addsitedir({str(path)!r})\n" for path in _parent_paths()]
-    (_site_packages(env_dir(layout)) / PARENT_PTH).write_text(
-        "".join(lines), encoding="utf-8", newline="\n"
-    )
-
-
-def install(layout: JobLayout, packages: list[str]) -> None:
-    """Install *packages* into the job's environment and list what it holds."""
-    _pip(env_dir(layout), list(packages))
-    write_requirements(layout)
-
-
-def remove(layout: JobLayout) -> bool:
-    """Delete the job's environment, its package list kept; False when there was none."""
+    own = str(Path(__file__).resolve().parents[3])
+    for path in dict.fromkeys([own, *_parent_sites()]):
+        lines.append(f"import site; site.addsitedir({path!r})\n")
     folder = env_dir(layout)
-    if not folder.exists():
-        return False
-    write_requirements(layout)
-    remove_tree(folder)
-    return True
-
-
-def installed(folder: Path) -> list[tuple[str, str]]:
-    """The packages installed in the environment in *folder* itself, as (name, version)."""
-    try:
-        site_dir = _site_packages(folder)
-    except OSError:
-        return []
-    found = []
-    for meta in sorted(site_dir.glob("*.dist-info/METADATA")):
-        headers = HeaderParser().parsestr(meta.read_text(encoding="utf-8", errors="replace"))
-        name, version = headers.get("Name"), headers.get("Version")
-        if name and version and name.lower() not in SEEDED:
-            found.append((name, version))
-    return found
-
-
-def write_requirements(layout: JobLayout) -> None:
-    """``scripts/requirements.txt``: the environment's own packages, pinned."""
-    packages = installed(env_dir(layout))
-    if not packages:
-        return
-    path = layout.folder / REQUIREMENTS
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        "".join(f"{name}=={version}\n" for name, version in packages),
-        encoding="utf-8",
-        newline="\n",
-    )
-
-
-def describe(layout: JobLayout) -> dict[str, Any]:
-    folder = env_dir(layout)
-    python = python_of(folder)
-    return {
-        "python": str(python),
-        "run": f"langslice job {layout.folder} python scripts/<script>.py [ARGS ...]",
-        "install": f"langslice job {layout.folder} env install PACKAGE [PACKAGE ...]",
-        "packages": [f"{name}=={version}" for name, version in installed(folder)],
-        "requirements": str(layout.folder / REQUIREMENTS),
-    }
-
-
-def _pip(folder: Path, arguments: list[str]) -> None:
-    python = python_of(folder)
-    uv = shutil.which("uv")
-    command = (
-        [uv, "pip", "install", "--quiet", "--python", str(python), *arguments]
-        if uv
-        else [str(python), "-m", "pip", "install", "--quiet", *arguments]
-    )
-    done = subprocess.run(
-        command,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=INSTALL_TIMEOUT_S,
-        stdin=subprocess.DEVNULL,
-    )
-    if done.returncode != 0:
-        raise subprocess.SubprocessError(
-            (done.stderr or done.stdout).strip()[-4000:] or "the install failed"
-        )
-
-
-def _site_packages(folder: Path) -> Path:
-    if os.name == "nt":
-        return folder / "Lib" / "site-packages"
-    found = sorted((folder / "lib").glob("python*/site-packages"))
+    found = [folder / "Lib"] if os.name == "nt" else sorted((folder / "lib").glob("python*"))
     if not found:
         raise OSError(f"No site-packages in {folder}")
-    return found[0]
+    pth = found[0] / "site-packages" / PARENT_PTH
+    pth.write_text("".join(lines), encoding="utf-8", newline="\n")
+
+
+def _parent_sites() -> list[str]:
+    return [path for path in site.getsitepackages() if Path(path).is_dir()]
 
 
 def compile_bytecode() -> bool:
     """Compile LangSlice's bytecode once per build, in a process of its own; True when started.
 
     A coding agent's shell often sets ``PYTHONDONTWRITEBYTECODE``, so every script compiled
-    LangSlice, torch and BrainGlobe from source again (about two seconds each). A file under
-    ``~/.cache/langslice`` names the build compiled; ``LANGSLICE_COMPILE=off`` skips it.
-    """
+    LangSlice, torch and BrainGlobe again. ``LANGSLICE_COMPILE=off`` skips it."""
     if os.environ.get("LANGSLICE_COMPILE", "on").strip().lower() in ("off", "0", "false"):
         return False
-
     cache = Path.home() / ".cache" / "langslice"
     mark = cache / f"bytecode-{build()}"
     if mark.exists():
@@ -215,79 +115,45 @@ def compile_bytecode() -> bool:
     try:
         mark.parent.mkdir(parents=True, exist_ok=True)
         mark.touch()
-        start_detached(
-            module_command("compileall", "-q", "-j", "0", *_parent_sites(), str(package)),
-            cache / "compile.log",
-        )
+        compiling = module_command("compileall", "-q", "-j", "0", *_parent_sites(), str(package))
+        start_detached(compiling, cache / "compile.log")
     except OSError:
         return False
     return True
 
 
-def _parent_sites() -> list[str]:
-    """The site-packages of the environment LangSlice runs in."""
-    return [path for path in site.getsitepackages() if Path(path).is_dir()]
-
-
-def _parent_paths() -> list[str]:
-    """What a job's environment adds to its path: the folder the running ``langslice`` is imported
-    from, then :func:`_parent_sites`; its scripts import the LangSlice that runs, not another one
-    installed beside it."""
-    own = str(Path(__file__).resolve().parents[3])
-    return list(dict.fromkeys([own, *_parent_sites()]))
-
-
-PYTHON_USAGE = "langslice job FOLDER python SCRIPT [ARGS ...] | python -c CODE"
-
-
-def script_path(layout: JobLayout, script: str) -> str:
-    """The script ``python SCRIPT`` runs, as an absolute path: as given, else relative to the job
-    folder."""
-    path = Path(script)
-    if path.is_absolute() or path.is_file():
-        return script
-    held = layout.folder / path
-    return str(held) if held.is_file() else script
-
-
 def python(folder: str, rest: list[str]) -> int:
-    """``langslice job FOLDER python SCRIPT [ARGS ...]`` or ``python -c CODE``: *rest* run by the
-    job's python.
-
-    The environment is made first when missing. Stdout, stderr and exit code are the script's, and
-    the call is logged. A call that cannot start the script prints the envelope of its refusal and
-    returns its exit code."""
-    from langslice.cli.job.envelope import emit
-    from langslice.job.folder.opening import NoJob, find
-    from langslice.verbs.call_log import log_call
-
+    """``python SCRIPT [ARGS ...]`` or ``python -c CODE`` run by the job's python, the
+    environment made first; its output and exit code are the script's, and the call is
+    logged. A call that cannot start prints its refusal's envelope."""
     try:
         layout = JobLayout(find(folder))
-    except NoJob as exc:
-        return emit(Envelope.invalid(str(exc)))
+    except NoJobError as exc:
+        return emit(invalid(str(exc)))
     inline = rest[:1] == ["-c"] and len(rest) >= 2
     if not rest or (rest[0].startswith("-") and not inline):
         return emit(
-            Envelope.invalid(
-                f"python takes a script and its arguments, or -c and a line of code: "
+            invalid(
+                "python takes a script and its arguments, or -c and a line of code: "
                 f"{PYTHON_USAGE} (no other interpreter options).",
             )
         )
     try:
         ensure(layout)
     except (OSError, subprocess.SubprocessError) as exc:
-        return emit(Envelope.failure(str(exc)))
+        return emit(Failed(message=str(exc)))
     if not inline:
-        rest = [script_path(layout, rest[0]), *rest[1:]]
-    interpreter = python_of(env_dir(layout))
+        script = Path(rest[0])
+        held = layout.folder / script
+        if not (script.is_absolute() or script.is_file()) and held.is_file():
+            rest = [str(held), *rest[1:]]
     sys.stdout.flush()
     sys.stderr.flush()
     started = time.perf_counter()
-    code = subprocess.call([str(interpreter), *rest], stdin=None)
-    log_call(
-        layout,
-        "python",
-        rest,
-        outcome={"exit": code, "seconds": round(time.perf_counter() - started, 3)},
-    )
+    code = subprocess.call([str(python_of(env_dir(layout))), *rest], stdin=None)
+    outcome: dict[str, JsonValue] = {
+        "exit": code,
+        "seconds": round(time.perf_counter() - started, 3),
+    }
+    layout.log(CliCall(door="cli", tool="python", args=tuple(rest), outcome=outcome))
     return code

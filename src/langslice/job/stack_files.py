@@ -1,112 +1,45 @@
-"""The job's state on disk: ``stack.json`` and one ``section.json`` per section.
-
-``stack.json`` holds what belongs to the whole stack (its image folder, atlas and cutting
-plane, the settings as run, interval breaks, notes, whether it was submitted) and the ids
-of its sections in discovered order; ``sections/<name>/section.json`` holds one section:
-its order, orientation, position, cutting angles, affine, deformation, damage, landmarks,
-layers and made images. Each file is replaced whole (a temporary file and a rename), so a
-reader never sees half of one, and a save writes only the files whose content changed:
-two processes that write different sections never overwrite each other, and of two that
-write the same section the later save stands.
-
-A job folder made before these files holds the whole state in ``state.json`` (format
-10). It is read as it stands, and the job's first save writes the new files beside it;
-``state.json`` is never deleted, and once ``stack.json`` exists it is never read again.
-"""
+"""The job's state on disk: ``stack.json`` (the stack's fields and its section ids) and one
+``sections/<name>/section.json`` per section, each replaced whole; a save writes only the files
+that changed, so processes writing different sections never overwrite each other."""
 
 from __future__ import annotations
 
-import json
-import os
-from collections.abc import Mapping
+import logging
+import shutil
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from langslice.core.jsonable import JsonObject, JsonValue
-from langslice.core.stack.section import FLAT, SectionRecord
+from pydantic import ValidationError
+
+from langslice.core.jsonable import JsonValue
+from langslice.core.stack.legacy import OLD_STACK_VERSION, OLD_STATE_VERSION, whole_stack
 from langslice.core.stack.stack import Stack
-from langslice.job.folder.layout import JobLayout
+from langslice.job.folder.layout import FORMAT_KEY, JobLayout, versioned
 from langslice.runtime.files import write_json_atomic
 
-FORMAT_KEY = "format_version"
-FORMAT_VERSION = 11
-OLD_STATE_VERSION = 10
+logger = logging.getLogger(__name__)
+
+FORMAT_VERSION = 12
 STACK_FILE = "stack.json"
 SECTION_FILE = "section.json"
 OLD_STATE_FILE = "state.json"
-SECTIONS_KEY = "sections"
-ANGLES_KEY = "cutting_angles_deg"
-OPTIONAL_ROW_KEYS = ("layers", "images")
+SNAPSHOT = "snapshot"
+"""A review snapshot is ``scratch/review/snapshot-<time>.json``."""
 
 Stamp = tuple[int, int, int] | None
+Held = dict[str, tuple[str, ...]]
+
+__all__ = ["FORMAT_KEY", "OLD_STACK_VERSION", "OLD_STATE_VERSION"]
 
 
-def file_stamp(path: str | os.PathLike[str]) -> Stamp:
+def file_stamp(path: Path) -> Stamp:
     """A file's identity on disk (inode, size, modification time); None when unreadable."""
     try:
-        info = os.stat(path)
+        info = path.stat()
     except OSError:
         return None
     return (info.st_ino, info.st_size, info.st_mtime_ns)
-
-
-def stack_to_json(state: Stack) -> dict[str, JsonValue]:
-    """A whole stack in one JSON form: what a review snapshot holds.
-
-    The cutting angles are written once, on the stack (``"cutting_angles_deg":
-    {"pitch", "yaw"}``), when every section shares them; otherwise the stack's is null
-    and each section row carries its own. A section row leaves out its empty ``layers``
-    and ``images``.
-    """
-    data = state.to_json()
-    rows = cast("list[dict[str, JsonValue]]", data["slices"])
-    angles: JsonValue = None
-    if not state.mixed_angles:
-        angles = {"pitch": FLAT[0], "yaw": FLAT[1]}
-        if rows:
-            angles = rows[0][ANGLES_KEY]
-        for row in rows:
-            del row[ANGLES_KEY]
-    for row in rows:
-        for key in OPTIONAL_ROW_KEYS:
-            if not row[key]:
-                del row[key]
-    data[ANGLES_KEY] = angles
-    return data
-
-
-def stack_from_json(data: Mapping[str, Any]) -> Stack:
-    """The stack a :func:`stack_to_json` form holds (without a format version).
-
-    A section row without its own angles carries the stack's. ``ValueError`` naming any
-    unknown key, or a key of the wrong type.
-    """
-    shared = data.get(ANGLES_KEY)
-    fields: dict[str, object] = {key: value for key, value in data.items() if key != ANGLES_KEY}
-    rows = fields.get("slices")
-    if isinstance(shared, Mapping) and isinstance(rows, list):
-        fields["slices"] = [
-            {**row, ANGLES_KEY: shared}
-            if isinstance(row, Mapping) and not isinstance(row.get(ANGLES_KEY), Mapping)
-            else row
-            for row in cast("list[object]", rows)
-        ]
-    return Stack.from_json(fields)
-
-
-def stack_file(layout: JobLayout) -> Path:
-    """``<job folder>/stack.json``."""
-    return layout.folder / STACK_FILE
-
-
-def section_file(layout: JobLayout, section_id: str) -> Path:
-    """``<job folder>/sections/<name>/section.json``."""
-    return layout.section_dir(section_id) / SECTION_FILE
-
-
-def old_state_file(layout: JobLayout) -> Path:
-    """``<job folder>/state.json``, where a folder made before ``stack.json`` holds its state."""
-    return layout.folder / OLD_STATE_FILE
 
 
 def holds_state(folder: Path) -> bool:
@@ -114,217 +47,159 @@ def holds_state(folder: Path) -> bool:
     return (folder / STACK_FILE).is_file() or (folder / OLD_STATE_FILE).is_file()
 
 
-def _versioned(path: Path, data: object, version: int) -> dict[str, Any]:
-    """*data*, a file's JSON, without its format key; ``ValueError`` for another format."""
-    if not isinstance(data, dict):
-        raise ValueError(f"{path} does not hold a LangSlice job's state")
-    held = cast("dict[str, Any]", data)
-    found = held.get(FORMAT_KEY, 0)
-    if not isinstance(found, int) or isinstance(found, bool) or found < 0:
-        raise ValueError(f"{path}: unreadable format_version {found!r}")
-    if found > version:
-        raise ValueError(
-            f"{path} was written by a newer LangSlice (format {found}; this version reads "
-            f"format {version}). Update LangSlice to open it."
-        )
-    if found < version:
-        raise ValueError(
-            f"{path} was made by a LangSlice older than 0.3.0 (format {found}; this version "
-            f"reads format {version}) and cannot be opened. Start a new job in another folder."
-        )
-    return {key: value for key, value in held.items() if key != FORMAT_KEY}
-
-
-def _read_json(path: Path) -> object:
-    with open(path, encoding="utf-8") as handle:
-        return json.load(handle)
+def review_dir(layout: JobLayout) -> Path:
+    """Where the fresh-eyes review keeps its snapshots, ``scratch/review/``."""
+    return layout.scratch_dir / "review"
 
 
 def _stack_fields(state: Stack) -> dict[str, JsonValue]:
-    """What ``stack.json`` holds of *state*: every field but the sections', and their ids."""
+    """``stack.json``'s content: every field but the sections, and their ids."""
     data = state.to_json()
     del data["slices"]
-    data[SECTIONS_KEY] = [section.id for section in state.slices]
-    return data
+    return {**data, "sections": [section.id for section in state.slices]}
 
 
-def _section_fields(section: SectionRecord) -> dict[str, JsonValue]:
-    """What a section's ``section.json`` holds: its row, without its empty ``layers`` and
-    ``images``."""
-    row = section.to_json()
-    for key in OPTIONAL_ROW_KEYS:
-        if not row[key]:
-            del row[key]
-    return row
+def snapshot_json(state: Stack) -> dict[str, JsonValue]:
+    """A whole stack in one file's JSON (a review snapshot), with its format."""
+    return {FORMAT_KEY: FORMAT_VERSION, **state.to_json()}
+
+
+def snapshot_stack(path: Path, job_folder: Path) -> Stack:
+    """The stack a :func:`snapshot_json` file holds (or one saved before snapshots had a
+    format); ``ValueError`` for one that does not load."""
+    version, fields = versioned(path, (0, FORMAT_VERSION))
+    return Stack.from_json(fields if version else whole_stack(fields, job_folder))
 
 
 class StackFiles:
-    """Read and write one job folder's state files (see the module text).
+    """One job folder's state files: remembers each file's content and stamp as last read or
+    written, so :meth:`save` writes only what changed and :meth:`refreshed` rereads only when
+    another process wrote. A file of an older format is remembered unwritten. *anchor* converts
+    six-number transforms in each stack read (:func:`~langslice.core.stack.legacy.anchored`)."""
 
-    Remembers each file's content as last read or written, so :meth:`save` writes only what
-    changed, and each file's stamp, so :meth:`refresh` rereads only what another process
-    wrote since.
-    """
-
-    def __init__(self, layout: JobLayout) -> None:
+    def __init__(self, layout: JobLayout, anchor: Callable[[Stack], None] | None = None) -> None:
         self.layout = layout
+        self.anchor = anchor
         self._held: dict[Path, JsonValue] = {}
-        self._stamps: dict[Path, Stamp] = {}
+        self.stamps: dict[Path, Stamp] = {}
+
+    def _path(self, section_id: str) -> Path:
+        return self.layout.section_dir(section_id) / SECTION_FILE
 
     def load(self) -> Stack | None:
-        """The stack the folder holds, read now; None when it holds none.
-
-        ``ValueError`` naming the file for a state of another format, a missing section
-        file or one that does not load.
-        """
-        top = stack_file(self.layout)
-        if not top.is_file():
-            return self._load_old()
-        self._held, self._stamps = {}, {}
-        stamp = file_stamp(top)
-        fields = _versioned(top, _read_json(top), FORMAT_VERSION)
-        ids = fields.pop(SECTIONS_KEY, None)
-        if not isinstance(ids, list):
-            raise ValueError(f"{top} lists no sections")
-        rows = [self._read_section(str(sid)) for sid in cast("list[object]", ids)]
+        """The stack the folder holds, read now (an older format through
+        :func:`~langslice.core.stack.legacy.whole_stack`); None when it holds none.
+        ``ValueError`` naming the file for another format or one that does not load."""
+        top, old = self.layout.folder / STACK_FILE, self.layout.folder / OLD_STATE_FILE
+        self._held, self.stamps = {}, {top: file_stamp(top), old: file_stamp(old)}
+        path = top if self.stamps[top] is not None else old
+        if self.stamps[path] is None:
+            return None
+        readable = (OLD_STACK_VERSION, FORMAT_VERSION) if path == top else (OLD_STATE_VERSION,)
         try:
-            state = Stack.from_json({**fields, "slices": []})
-        except ValueError as exc:
-            raise ValueError(f"{top}: {exc}") from exc
-        state.slices = rows
-        self._remember(top, _stack_fields(state), stamp)
+            version, fields = versioned(path, readable)
+            if version != OLD_STATE_VERSION:
+                fields["slices"] = [self._row(str(sid), version) for sid in fields.pop("sections")]
+            current = version == FORMAT_VERSION
+            state = Stack.from_json(fields if current else whole_stack(fields, self.layout.folder))
+        except (KeyError, TypeError, ValidationError) as exc:
+            raise ValueError(f"{path}: {exc}") from exc
+        if current:
+            self._held = {self._path(s.id): s.to_json() for s in state.slices}
+            self._held[top] = _stack_fields(state)
+        if self.anchor is not None:
+            self.anchor(state)
         return state
 
-    def _read_section(self, section_id: str) -> SectionRecord:
-        path = section_file(self.layout, section_id)
-        stamp = file_stamp(path)
-        if stamp is None:
+    def _row(self, section_id: str, version: int) -> dict[str, Any]:
+        path = self._path(section_id)
+        self.stamps[path] = file_stamp(path)
+        if self.stamps[path] is None:
             raise ValueError(f"{path} is missing: the stack lists section {section_id}")
-        try:
-            record = SectionRecord.from_json(_versioned(path, _read_json(path), FORMAT_VERSION))
-        except ValueError as exc:
-            raise ValueError(f"{path}: {exc}") from exc
-        self._remember(path, _section_fields(record), stamp)
-        return record
+        return versioned(path, (version,))[1]
 
-    def _load_old(self) -> Stack | None:
-        """The stack a folder made before ``stack.json`` holds in ``state.json``; nothing is
-        remembered, so the first save writes every new file."""
-        path = old_state_file(self.layout)
-        if not path.is_file():
+    def changed(self) -> bool:
+        """Whether a file changed since this job last read or wrote it (True before a read)."""
+        return not self.stamps or any(file_stamp(p) != s for p, s in self.stamps.items())
+
+    def refreshed(self, state: Stack) -> Stack | None:
+        """The folder's stack read again when another process wrote since; None when nothing
+        changed."""
+        if not self.stamps or not self.changed():
             return None
-        self._held, self._stamps = {}, {}
-        try:
-            return stack_from_json(_versioned(path, _read_json(path), OLD_STATE_VERSION))
-        except ValueError as exc:
-            raise ValueError(f"{path}: {exc}") from exc
-
-    def _remember(self, path: Path, held: JsonValue, stamp: Stamp) -> None:
-        self._held[path] = held
-        self._stamps[path] = stamp
-
-    def refresh(self, state: Stack) -> bool:
-        """Reread into *state* every file another process wrote since this one last read or
-        wrote it; whether anything changed. A section reread is a new record object."""
-        top = stack_file(self.layout)
-        if top not in self._held:
-            return False
-        changed = False
-        stamp = file_stamp(top)
-        if stamp != self._stamps.get(top) and stamp is not None:
-            fields = _versioned(top, _read_json(top), FORMAT_VERSION)
-            fields.pop(SECTIONS_KEY, None)
-            loaded = Stack.from_json({**fields, "slices": []})
-            for name in type(state).model_fields:
-                if name != "slices" and getattr(state, name) != getattr(loaded, name):
-                    setattr(state, name, getattr(loaded, name))
-                    changed = True
-            self._remember(top, _stack_fields(state), stamp)
-        for at, section in enumerate(state.slices):
-            path = section_file(self.layout, section.id)
-            stamp = file_stamp(path)
-            if stamp is None or stamp == self._stamps.get(path):
-                continue
-            fresh = self._read_section(section.id)
-            if fresh != section:
-                state.slices[at] = fresh
-                changed = True
-        return changed
+        fresh = self.load()
+        return None if fresh is None or fresh == state else fresh
 
     def save(self, state: Stack) -> int:
-        """Write every file whose content differs from what this job last read or wrote,
-        the sections first and ``stack.json`` last; how many were written."""
+        """Write every file whose content differs from what was last read or written, the
+        sections first and ``stack.json`` last; how many were written."""
+        files = [(self._path(s.id), s.to_json()) for s in state.slices]
+        files.append((self.layout.folder / STACK_FILE, _stack_fields(state)))
         written = 0
-        for section in state.slices:
-            path = section_file(self.layout, section.id)
-            written += self._write(path, _section_fields(section))
-        written += self._write(stack_file(self.layout), _stack_fields(state))
+        for path, held in files:
+            if self._held.get(path) != held:
+                write_json_atomic(path, {FORMAT_KEY: FORMAT_VERSION, **held})
+                self._held[path], self.stamps[path] = held, file_stamp(path)
+                written += 1
         return written
-
-    def _write(self, path: Path, held: dict[str, JsonValue]) -> int:
-        if self._held.get(path) == held:
-            return 0
-        write_json_atomic(path, {FORMAT_KEY: FORMAT_VERSION, **held})
-        self._remember(path, held, file_stamp(path))
-        return 1
 
 
 def stored_stack(folder: Path) -> Stack | None:
-    """The stack the job folder *folder* holds, read now; None when it holds none.
-
-    ``ValueError`` for a state of another format or one that does not load.
-    """
+    """The stack the job folder *folder* holds, read now; None when it holds none."""
     return StackFiles(JobLayout(folder)).load()
 
 
 class StackReader:
-    """A job folder's state as a viewer follows it: reread when any of its files changes.
-
-    :attr:`value` is the whole stack in :func:`stack_to_json`'s form, or None while the
-    folder holds no readable state.
-    """
+    """A job folder's state as a viewer follows it: :attr:`value` is the stack (None while the
+    folder holds no readable state), reread when any of its files changes."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
         self._files = StackFiles(JobLayout(folder))
-        self._stamps: tuple[Stamp, ...] | None = None
-        self._ids: list[str] = []
-        self.value: JsonObject | None = None
-
-    def _stamp(self) -> tuple[Stamp, ...]:
-        layout = self._files.layout
-        top = stack_file(layout)
-        if not top.is_file():
-            return (file_stamp(old_state_file(layout)),)
-        return (file_stamp(top), *(file_stamp(section_file(layout, sid)) for sid in self._ids))
+        self.value: Stack | None = None
 
     def read(self) -> bool:
         """Reread when a file changed; whether the value changed."""
-        stamps = self._stamp()
-        if stamps == self._stamps:
+        if not self._files.changed():
             return False
         try:
             state = self._files.load()
         except (OSError, ValueError):
             return False
-        self._ids = [] if state is None else [section.id for section in state.slices]
-        self._stamps = self._stamp()
-        value = None if state is None else cast("JsonObject", stack_to_json(state))
-        if value == self.value:
-            return False
-        self.value = value
-        return True
+        changed, self.value = state != self.value, state
+        return changed
 
     def changed_at(self) -> float:
-        """When the newest of the state's files was written (seconds since the epoch), 0 if
-        none is."""
-        layout = self._files.layout
-        paths = [stack_file(layout), old_state_file(layout)]
-        paths += [section_file(layout, sid) for sid in self._ids]
-        latest = 0.0
-        for path in paths:
-            try:
-                latest = max(latest, path.stat().st_mtime)
-            except OSError:
-                continue
-        return latest
+        """When the newest state file was written (seconds since the epoch), 0 if none is."""
+        stamps = [file_stamp(path) for path in self._files.stamps]
+        return max((stamp[2] / 1e9 for stamp in stamps if stamp is not None), default=0.0)
+
+
+def held_records(state: Stack) -> Held:
+    """The record folders each section's deformation names, by section."""
+    return {s.id: s.deformation.records for s in state.slices if s.deformation is not None}
+
+
+def delete_replaced(layout: JobLayout, before: Held, after: Held) -> None:
+    """Delete the record folders *before* named for a section whose deformation *after*
+    replaced, but those *after* or a review snapshot (``put-back`` reads them) names for it."""
+    replaced = {section: names for section, names in before.items() if after.get(section) != names}
+    if not replaced:
+        return
+    kept = {section: set(names) for section, names in after.items()}
+    for path in sorted(review_dir(layout).glob(f"{SNAPSHOT}-*.json")):
+        try:
+            snapshot = held_records(snapshot_stack(path, layout.folder))
+        except (OSError, ValueError):
+            continue
+        for section, names in snapshot.items():
+            kept.setdefault(section, set()).update(names)
+    removed: list[str] = []
+    for section, names in replaced.items():
+        for name in set(names) - kept.get(section, set()):
+            folder = layout.deformable_dir(section) / name
+            if folder.is_dir():
+                shutil.rmtree(folder, ignore_errors=True)
+                removed.append(layout.relative(folder))
+    if removed:
+        logger.info("Removed %d replaced deformation record(s): %s", len(removed), removed)

@@ -2,219 +2,128 @@
 
 from __future__ import annotations
 
-import copy
 import os
-from collections.abc import Mapping
-from typing import Any, cast
 
-from langslice.core.jsonable import Json, JsonObject, to_jsonable
+from pydantic import TypeAdapter, ValidationError
+
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.damage import (
     checked_entries,
     normalized_entries,
     side_pair_refusal,
 )
-from langslice.core.stack.affine import StoredAffine
-from langslice.core.stack.section import INPUT, ROTATIONS, SectionRecord
+from langslice.core.stack.section import INPUT, SectionRecord
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
-from langslice.job.settings.spec import (
-    JobSpec,
-    supplied_angles,
-    supplied_damaged_regions,
-)
-
-
-def _named(spec: JobSpec, key: str) -> set[str]:
-    """The section filenames ``spec.inputs[key]`` names (a list, or a mapping's keys)."""
-    return {str(name) for name in spec.inputs.get(key) or []}
-
-
-def host_damaged_ids(spec: JobSpec) -> set[str]:
-    """Sections the host gave a damage note (``inputs.damaged``), kept first in ``damage_note``."""
-    return _named(spec, "damaged")
-
-
-def _section(state: Stack, key: str, name: object) -> SectionRecord:
-    """The section *name* of ``inputs.<key>``; ``ValueError`` for one not here."""
-    section = state.by_id(str(name))
-    if section is None:
-        raise ValueError(f"inputs.{key} names an unknown section: {name!r}")
-    return section
-
-
-def _host_affine(given: object) -> StoredAffine:
-    return StoredAffine.from_json(copy.deepcopy(cast("JsonObject", given)))
-
-
-def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
-    """Write the host's answers for the tasks that are switched off.
-
-    Order arrives as a list of filenames, positions as a filename -> mm mapping, angles
-    as ``{"pitch": deg, "yaw": deg}`` for the whole stack or a filename -> that mapping
-    (a section it does not name keeps the flat plane), orientation as a filename ->
-    ``{"flip": bool, "rotation_deg": 0|90|180|270}`` mapping (a missing key leaves that
-    part as it is), damage as a filename -> note mapping, damage marks as a filename ->
-    region entries mapping (normalized as ``mark_damage`` stores them), and transforms
-    as filename -> stored transform dictionaries. Anything the host supplies for a task
-    that IS on is applied too, as a starting point. A ``damaged`` note becomes the
-    section's ``damage_note`` (shown in status, so the agent can mark the regions it
-    names), stays first in it and does not make the section damaged. What is not
-    supplied starts at its "none": the flat plane, no flip and no turn, no transform,
-    no deformation.
-    """
-    inputs = spec.inputs
-
-    order = inputs.get("order") or []
-    if order:
-        known = [state.by_id(str(name)) for name in order]
-        missing = [str(name) for name, hit in zip(order, known, strict=True) if hit is None]
-        if missing:
-            raise ValueError(f"inputs.order names sections that are not here: {missing}")
-        tail = [s for s in state.in_order() if s.id not in {str(name) for name in order}]
-        spacing = sorted(record.position_mm for record in state.slices)
-        for index, record in enumerate([r for r in known if r is not None] + tail):
-            record.index_corrected = index
-            record.position_mm = spacing[index]
-        state.notes.append(f"inputs: order set by the host ({len(order)} sections)")
-
-    positions = inputs.get("positions") or {}
-    if positions:
-        applied = 0
-        for name, value in positions.items():
-            record = _section(state, "positions", cast("object", name))
-            record.set_position(float(cast("float", value)), source=INPUT)
-            applied += 1
-        state.notes.append(f"inputs: {applied} position(s) set by the host")
-
-    stack_angles, section_angles = supplied_angles(inputs.get("angles"))
-    if stack_angles is not None:
-        pitch, yaw = stack_angles
-        state.set_angles((pitch, yaw))
-        state.notes.append(
-            f"inputs: cutting angles set by the host (pitch {pitch:.2f}, yaw {yaw:.2f})"
-        )
-    if section_angles:
-        for name, (pitch, yaw) in section_angles.items():
-            record = _section(state, "angles", name)
-            record.angles = (pitch, yaw)
-        state.notes.append(
-            f"inputs: cutting angles of {len(section_angles)} section(s) set by the host"
-        )
-
-    orientation = inputs.get("orientation") or {}
-    if orientation:
-        if not isinstance(orientation, dict):
-            raise ValueError(
-                "inputs.orientation must map section filenames to {flip, rotation_deg}"
-            )
-        for name, value in orientation.items():
-            record = _section(state, "orientation", cast("object", name))
-            if not isinstance(value, dict) or set(value) - {"flip", "rotation_deg"}:
-                raise ValueError(
-                    f"inputs.orientation[{name!r}] must be "
-                    "{flip: bool, rotation_deg: 0|90|180|270}"
-                )
-            flip = value.get("flip")
-            if flip is not None:
-                if not isinstance(flip, bool):
-                    raise ValueError(f"inputs.orientation[{name!r}].flip must be true or false")
-                record.flip = flip
-            rotation = value.get("rotation_deg")
-            if rotation is not None:
-                if (
-                    isinstance(rotation, bool)
-                    or not isinstance(rotation, (int, float))
-                    or (rotation % 360 not in ROTATIONS)
-                ):
-                    raise ValueError(
-                        f"inputs.orientation[{name!r}].rotation_deg must be one "
-                        f"of {list(ROTATIONS)}"
-                    )
-                record.rotation_deg = int(rotation % 360)
-        state.notes.append(f"inputs: {len(orientation)} orientation(s) set by the host")
-
-    transforms = inputs.get("transforms") or {}
-    if transforms:
-        for name, value in transforms.items():
-            record = _section(state, "transforms", cast("object", name))
-            if not isinstance(value, dict):
-                raise ValueError(f"inputs.transforms[{name!r}] must be a transform dictionary")
-            record.transform = _host_affine(cast("object", value))
-        state.notes.append(f"inputs: {len(transforms)} transform(s) set by the host")
-
-    _apply_damage(state, spec)
-
-
-def _apply_damage(state: Stack, spec: JobSpec) -> None:
-    inputs = spec.inputs
-    marks = supplied_damaged_regions(inputs.get("damaged_regions"), spec.plane)
-    for name, regions in marks.items():
-        record = _section(state, "damaged_regions", name)
-        record.damaged_regions = normalized_entries(regions)
-    if marks:
-        state.notes.append(f"inputs: damage regions of {len(marks)} section(s) from the host")
-
-    notes = cast("dict[object, object]", inputs.get("damaged") or {})
-    for name, note in notes.items():
-        record = _section(state, "damaged", name)
-        record.damage_note = str(note or "")
-    if notes:
-        state.notes.append(f"inputs: {len(notes)} damage note(s) from the host")
-
-
-def check_damaged_regions(state: Stack, spec: JobSpec, workspace: Workspace) -> None:
-    """Check the host's damage marks against the atlas and the placements.
-
-    Every entry of ``inputs.damaged_regions`` must name a region of the atlas, and a
-    side one the section's placement has, as ``mark_damage`` checks the agent's (a
-    section without a usable placement is not checked for sides). ``ValueError`` naming
-    the section and what is wrong with its marks.
-    """
-    given = spec.inputs.get("damaged_regions")
-    marks = supplied_damaged_regions(given, spec.plane)
-    atlas = cast("object", workspace.atlas)
-    for name, regions in marks.items():
-        record = _section(state, "damaged_regions", name)
-        where = f"inputs.damaged_regions[{name!r}]"
-        try:
-            names = checked_entries(atlas, regions, state.plane)
-        except RefusedError as refusal:
-            raise ValueError(f"{where}: {refusal.message}") from None
-        refusal = side_pair_refusal(state, workspace, record, names)
-        if refusal is not None:
-            raise ValueError(f"{where}: {refusal.message}")
-
-
-class InputsChanged(ValueError):
-    """A job folder's state was made from other supplied inputs than the spec opening it."""
-
+from langslice.job.settings.spec import JobSpec, read_inputs
 
 START_FRESH = (
     "start a fresh job instead (`--no-resume` on the command line, resume=False in a spec)"
 )
 
+_OBJECT: TypeAdapter[dict[str, object]] = TypeAdapter(dict[str, object])
 
-def changed_inputs(saved_spec: Any, spec: JobSpec) -> list[str]:
-    """The ``inputs`` keys whose values differ between *saved_spec* and *spec*."""
-    if not isinstance(saved_spec, dict) or "inputs" not in saved_spec:
+
+def _section(state: Stack, key: str, name: str) -> SectionRecord:
+    """The section *name* of ``inputs.<key>``; ``ValueError`` for one not here."""
+    section = state.by_id(name)
+    if section is None:
+        raise ValueError(f"inputs.{key} names an unknown section: {name!r}")
+    return section
+
+
+def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
+    """Write the host's answers to a new stack, as a start even for a task that is on: an
+    order sorts the sections it names first onto the stack's positions, an orientation part
+    left out stays, damage marks are stored as ``mark_damage`` stores them, and a ``damaged``
+    note becomes the section's ``damage_note`` without making it damaged."""
+    inputs = spec.inputs
+    if inputs.order:
+        _apply_order(state, inputs.order)
+    for name, mm in (inputs.positions or {}).items():
+        record = _section(state, "positions", name)
+        record.position_mm, record.position_source = float(mm), INPUT
+    stack = inputs.stack_angles()
+    if stack is not None:
+        state.set_angles((stack.pitch, stack.yaw))
+    for name, angles in inputs.section_angles().items():
+        _section(state, "angles", name).angles = (angles.pitch, angles.yaw)
+    for name, turn in (inputs.orientation or {}).items():
+        record = _section(state, "orientation", name)
+        record.flip = record.flip if turn.flip is None else turn.flip
+        record.rotation_deg = (
+            record.rotation_deg if turn.rotation_deg is None else turn.rotation_deg
+        )
+    for name, affine in (inputs.transforms or {}).items():
+        _section(state, "transforms", name).transform = affine.model_copy(deep=True)
+    for name, regions in (inputs.damaged_regions or {}).items():
+        _section(state, "damaged_regions", name).damaged_regions = normalized_entries(regions)
+    for name, note in (inputs.damaged or {}).items():
+        _section(state, "damaged", name).damage_note = note
+    angles = "" if stack is None else f"(pitch {stack.pitch:.2f}, yaw {stack.yaw:.2f})"
+    counted = (
+        (inputs.positions, "{} position(s) set by the host"),
+        (angles, "cutting angles set by the host " + angles),
+        (inputs.section_angles(), "cutting angles of {} section(s) set by the host"),
+        (inputs.orientation, "{} orientation(s) set by the host"),
+        (inputs.transforms, "{} transform(s) set by the host"),
+        (inputs.damaged_regions, "damage regions of {} section(s) from the host"),
+        (inputs.damaged, "{} damage note(s) from the host"),
+    )
+    state.notes += [f"inputs: {words.format(len(given))}" for given, words in counted if given]
+
+
+def _apply_order(state: Stack, order: list[str]) -> None:
+    known = [state.by_id(name) for name in order]
+    missing = [name for name, hit in zip(order, known, strict=True) if hit is None]
+    if missing:
+        raise ValueError(f"inputs.order names sections that are not here: {missing}")
+    tail = [s for s in state.in_order() if s.id not in set(order)]
+    spacing = sorted(record.position_mm for record in state.slices)
+    for index, record in enumerate([r for r in known if r is not None] + tail):
+        record.index_corrected = index
+        record.position_mm = spacing[index]
+    state.notes.append(f"inputs: order set by the host ({len(order)} sections)")
+
+
+def check_damaged_regions(state: Stack, spec: JobSpec, workspace: Workspace) -> None:
+    """Check the host's damage marks as ``mark_damage`` checks the agent's: atlas regions, and
+    sides the section's placement has; ``ValueError`` naming the section and what is wrong."""
+    for name, regions in (spec.inputs.damaged_regions or {}).items():
+        record = _section(state, "damaged_regions", name)
+        try:
+            names = checked_entries(workspace.atlas, regions, state.plane)
+        except RefusedError as refused:
+            raise ValueError(f"inputs.damaged_regions[{name!r}]: {refused.message}") from None
+        refusal = side_pair_refusal(state, workspace, record, names)
+        if refusal is not None:
+            raise ValueError(f"inputs.damaged_regions[{name!r}]: {refusal.message}") from None
+
+
+class InputsChangedError(ValueError):
+    """A job folder's state was made from other supplied inputs than the spec opening it."""
+
+
+def changed_inputs(saved_spec: object, spec: JobSpec) -> list[str]:
+    """The ``inputs`` keys whose values differ between the saved spec and *spec* (every key
+    the new spec gives, when the saved ones no longer read)."""
+    try:
+        saved = _OBJECT.validate_python(saved_spec)
+    except ValidationError:
         return []
-
-    saved = cast("dict[str, object]", saved_spec)
-    inputs = saved.get("inputs")
-    saved_inputs: Mapping[str, Json] = {}
-    if isinstance(inputs, dict):
-        saved_inputs = cast("dict[str, Json]", inputs)
-    old = to_jsonable(saved_inputs)
-    new = to_jsonable(spec.inputs)
-    keys = set(old) | set(new)
-    changed = [key for key in keys if old.get(key) != new.get(key)]
-    return sorted(changed)
+    if "inputs" not in saved:
+        return []
+    new = spec.inputs.to_json()
+    try:
+        old = read_inputs(_OBJECT.validate_python(saved["inputs"] or {})).to_json()
+    except ValueError:
+        return sorted(new)
+    return sorted(key for key in set(old) | set(new) if old.get(key) != new.get(key))
 
 
-def inputs_changed(folder: str | os.PathLike[str], changed: list[str]) -> InputsChanged:
+def inputs_changed(folder: str | os.PathLike[str], changed: list[str]) -> InputsChangedError:
     """The refusal for resuming the job in *folder* with other *changed* inputs."""
-    return InputsChanged(
+    return InputsChangedError(
         f"The job in {folder} was made from other supplied inputs "
         f"({', '.join(changed)} differ); resuming it would ignore the new "
         f"ones. Open it with the inputs it was made from, or {START_FRESH}."

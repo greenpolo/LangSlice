@@ -1,4 +1,4 @@
-"""Masks drawn from shapes: polygons, brush strokes, growing and shrinking, and hatching.
+"""Masks grown or shrunk by a disk, and hatched onto a picture.
 
 Everything here is on one pixel grid and knows nothing of sections or atlases:
 the caller carries points onto the grid first and turns micrometres into pixels.
@@ -28,7 +28,7 @@ HATCH = Hatch()
 
 def disk(radius_px: float) -> np.ndarray:
     """The ``uint8`` disk masks are widened or narrowed by, of side ``2 * round(radius_px) + 1``."""
-    side = 2 * int(round(radius_px)) + 1
+    side = 2 * round(radius_px) + 1
     return np.asarray(cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side)), dtype=np.uint8)
 
 

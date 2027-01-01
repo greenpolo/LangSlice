@@ -2,22 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Self
 
-from langslice.core.stack.part import Flag, Number, Object, Part, Point, omitted
+from pydantic import model_validator
+
+from langslice.core.jsonable import JsonValue
+from langslice.core.stack.part import Number, Part, Point, omitted
 
 
 class PhysicalAffine(Part):
     """Hold an affine as rotation, two scales, shear and shift about a pivot.
 
     The five affine parameters the alignment tools take, plus the shear they cannot set.
-    Every affine LangSlice makes gives all of them; a host's transform may
-    give some, and an affine parameter it leaves out is None. Rotation is in degrees,
-    counter-clockwise on the picture; scales are 1 for none; shifts are in
-    millimetres of the section; shear is 0 for none; *pivot* is the rotation
-    and scale centre as ``(x, y)`` canvas fractions. Other keys a host's affine parameters
-    carried are kept as they came.
+    Every affine LangSlice makes gives all of them; a host's transform may give some, and an
+    affine parameter it leaves out is None. Rotation is in degrees, counter-clockwise on the
+    picture; scales are 1 for none; shifts are millimetres of the section's centre from the
+    plane's anatomy's; shear is 0 for none; *pivot*, the rotation centre of 0.3's in canvas
+    fractions, is read and never written.
     """
 
     rotation_deg: Number | None = omitted()
@@ -32,109 +33,57 @@ class PhysicalAffine(Part):
 class Calibration(Part):
     """Hold the scale an affine's millimetres are measured at.
 
-    *section_um_per_px* is micrometres per working-frame pixel (None for an
-    imported placement of a section without a pixel size); *source* where the
-    scale came from.
+    *section_um_per_px* is micrometres per working-frame pixel (None for an imported placement
+    of a section without a pixel size); *source* where the scale came from.
     """
 
     section_um_per_px: Number | None = None
     source: str
 
 
-class FitRegions(Part):
-    """The regions an affine fit used alone (*include*, empty for all) or left out (*exclude*)."""
-
-    include: tuple[str, ...] = ()
-    exclude: tuple[str, ...] = ()
+Row3 = tuple[Number, Number, Number]
 
 
 class StoredAffine(Part):
     """Hold a section's in-plane affine, whatever made it.
 
-    Parameters
-    ----------
-    kind
-        What made it: ``elastix``, ``interactive``, ``host``, ``imported``, a
-        script's label; None for a host's transform that does not say.
-    params
-        The six normalized numbers ``[a, b, tx, c, d, ty]``.
-    physical
-        The same affine as affine parameters; None when supplied as numbers only.
-    calibration
-        The scale the affine parameters' millimetres are measured at; None without affine
-        parameters.
-    mirrored
-        Whether the 2 x 2 part has a negative determinant; None if not said.
-    note
-        The maker's note.
-    in_plane
-        An imported placement's six numbers read on its render (rotation,
-        scales, shear); None for every other kind.
-    regions
-        The regions an Elastix fit was restricted to; None when it used all.
-    fit_atlas
-        The atlas image an Elastix fit read, when not the template.
-    fit_images
-        The section images the fit read, when not ``preprocessed`` alone; None
-        for a transform no fit made.
-    orientation
-        A host's record of the orientation its affine was made at, which must
-        match the section's (``flip``, ``rotation_deg``).
-    fit
-        The settings a script's native fit ran at (its engine, version,
-        runtime, the call's settings and the method's plain parameters,
-        :func:`plain_parameters`); None for any other transform.
-    stale
-        A host's mark that the affine no longer holds.
+    *kind* says what made it (``script``, ``interactive``, ``imported``; None for a host's that
+    does not say); *fraction_to_plane_mm* the 2x3 from fractions of the oriented section to
+    millimetres of the native atlas plane (QuickNII's anchoring); *params* the six numbers a host
+    or 0.3 gave instead, read into an anchoring when the job opens
+    (:func:`~langslice.core.stack.legacy.anchored`); *physical* the affine as parameters
+    (:func:`~langslice.core.maps.section_maps.physical_of`; 0.3's at *calibration*); *note* the
+    maker's note.
     """
 
     kind: str | None = omitted()
-    params: tuple[Number, ...]
+    fraction_to_plane_mm: tuple[Row3, Row3] | None = omitted()
+    params: tuple[Number, ...] | None = omitted()
     physical: PhysicalAffine | None = omitted()
     calibration: Calibration | None = omitted()
-    mirrored: Flag | None = omitted()
     note: str | None = omitted()
-    in_plane: Object | None = omitted()
-    regions: FitRegions | None = omitted()
-    fit_atlas: str | None = omitted()
-    fit_images: tuple[str, ...] | None = omitted()
-    orientation: Object | None = omitted()
-    stale: Flag | None = omitted()
-    fit: Object | None = omitted()
 
-    def arranged(self, data: dict[str, Any]) -> dict[str, Any]:
-        """Write an imported affine's render reading and ``mirrored`` before its calibration."""
-        if self.in_plane is None:
-            return data
-        first = ("kind", "params", "physical", "in_plane", "mirrored", "calibration")
-        placed = {key: data[key] for key in first if key in data}
-        return {**placed, **{key: value for key, value in data.items() if key not in placed}}
+    @model_validator(mode="after")
+    def _one_form(self) -> Self:
+        if (self.fraction_to_plane_mm is None) == (self.params is None):
+            raise ValueError("a transform holds fraction_to_plane_mm or six params, one of them")
+        return self
 
-
-def plain_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
-    """The entries of a method's *parameters* a person reads: numbers, words and flat lists of
-    them (Elastix's metrics, the weights, the seed). A parameter map or a nested record (each
-    several kilobytes) is left out: nothing reads it back, and it would fill every print of the
-    affine."""
-    return {
-        key: value
-        for key, value in parameters.items()
-        if _plain(value)
-        or (isinstance(value, list | tuple) and all(_plain(item) for item in value))
-    }
+    @property
+    def mirrored(self) -> bool:
+        """Whether the 2 x 2 part has a negative determinant."""
+        if self.fraction_to_plane_mm is None:
+            return False
+        (a, b, _tx), (c, d, _ty) = self.fraction_to_plane_mm
+        return float(a) * float(d) - float(b) * float(c) < 0
 
 
-def _plain(value: object) -> bool:
-    return value is None or isinstance(value, str | int | float | bool)
-
-
-def fit_images_read(images: Sequence[str]) -> tuple[str, ...] | None:
-    """``fit_images`` for a fit that read *images*: None for none or ``preprocessed`` alone."""
-    held = tuple(dict.fromkeys(str(name) for name in images))
-    return None if held in ((), ("preprocessed",)) else held
-
-
-def affine_fields(affine: StoredAffine | None, keys: Sequence[str]) -> dict[str, Any]:
-    """Return *keys* of a stored affine's JSON form, null where unset."""
-    form = {} if affine is None else affine.to_json()
-    return {key: form.get(key) for key in keys}
+def placement_fields(affine: StoredAffine | None) -> dict[str, JsonValue]:
+    """What of *affine* a linear placement's key is made of: its anchoring, else its ``params``
+    and ``calibration`` (null where unset)."""
+    if affine is None:
+        return {"params": None, "calibration": None}
+    form = affine.to_json()
+    if affine.fraction_to_plane_mm is not None:
+        return {"fraction_to_plane_mm": form["fraction_to_plane_mm"]}
+    return {"params": form["params"], "calibration": form.get("calibration")}

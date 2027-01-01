@@ -1,92 +1,92 @@
-"""A job as one ZIP the run viewer page opens: ``exports/viewer/<job name>.zip``.
-
-The zip holds ``run.json`` (the job, its atlas, the detail levels, the layers, the regions and
-each section), and per section, in stack order (``sections/000/``, ``001/`` ...), a thumbnail,
-the image file at its own resolution as a deep-zoom pyramid of JPEG tiles
-(:mod:`~langslice.job.exports.viewer_tiles`) and, for a placed section, its atlas region
-borders as vector rings (:mod:`~langslice.job.exports.viewer_borders`). Everything of a section
-is in its display pixels: the image file turned and flipped as LangSlice shows it. The layers
-are the registration as it stands (``final``), the same without its warp (``linear``, for a
-section with a warp) and the registration of each other job of the same images named in
-``compare`` (``j1``, ``j2`` ...), matched by image file name. The JPEG entries are stored and
-the JSON ones deflated, so the page reads each entry where it lies. The page itself is copied
-beside the zip as ``index.html`` when the package holds it.
-"""
+"""A job as one ZIP the run viewer page opens, ``exports/viewer/<job name>.zip``, with the page
+beside it (``docs/reference/file_formats.md``): per section its image as deep-zoom JPEG tiles
+in display pixels (the file turned and flipped as LangSlice shows it, each level half the one
+below) and its atlas borders as rings in those pixels, for each layer (the registration, the
+same before its warp, and each job in ``compare``)."""
 
 from __future__ import annotations
 
 import copy
 import json
 import math
+import threading
 import time
 import zipfile
-from collections import deque
-from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
-from functools import partial
 from pathlib import Path
-from typing import IO, Any, TypeVar
+from typing import TYPE_CHECKING, Literal
 
 import cv2
 import numpy as np
 
 from langslice import __version__
-from langslice.core.atlas.ontology import Ontology, ontology_of
-from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.maps.section_maps import SectionFrame, placement_problem, section_frame
-from langslice.core.pictures.layers import atlas_facts
-from langslice.core.refusal import RefusedError
-from langslice.core.sections.channels import auto_limits, channel_colors
-from langslice.core.sections.reading import RGB_CHANNEL_NAMES
-from langslice.core.stack.deformable_record import DeformableRecord
-from langslice.core.stack.section import SectionRecord
-from langslice.job.exports.exporter import ExportGroup, Placed, Written, sections_cost
-from langslice.job.exports.viewer_borders import (
-    OUTLINES,
+from langslice.core.atlas.ontology import (
+    RING_UNIT_PX,
     DetailLevel,
-    Traced,
+    Ontology,
     detail_levels,
-    label_grid,
-    trace,
+    region_table,
 )
-from langslice.job.exports.viewer_tiles import (
-    TILING,
-    Block,
-    Orientation,
-    Pyramid,
-    Source,
-    as_bytes,
-    block,
-    upper_levels,
+from langslice.core.failures import IMAGE_FAILURES
+from langslice.core.geometry.affine import turned
+from langslice.core.maps.section_maps import placement_problem, section_frame, section_grid
+from langslice.core.refusal import RefusedError
+from langslice.core.sections.images import auto_limits, channel_colors
+from langslice.core.sections.native import MAX_READ_PIXELS, section_region, window_planes, windowed
+from langslice.core.sections.reading import (
+    RGB_CHANNEL_NAMES,
+    IntensityRange,
+    read_pages,
+    section_file,
 )
+from langslice.core.space import atlas_facts
+from langslice.core.stack.section import SectionRecord
+from langslice.job.exports.outlines import label_grid, trace
+from langslice.job.exports.placed import Placed, Skipped, ViewerFacts, Written, sections_cost
 from langslice.job.folder.layout import JOB_DIRNAME
-from langslice.job.folder.opening import NoJob, context, find, read_spec
+from langslice.job.folder.opening import NoJobError, context, find, read_spec
 from langslice.job.project import safe_name
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file
 
-Result = TypeVar("Result")
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
+    from langslice.core.maps.section_maps import SectionFrame
+    from langslice.core.stack.deformable_record import DeformableRecord
+    from langslice.core.workspace import Workspace
+
+Stage = Literal["warped", "linear", "positioned", "unplaced"]
+ImageMode = Literal["rgb", "channels"]
+Box = tuple[int, int, int, int]
+Tile = tuple[int, int, np.ndarray]
+Entries = list[tuple[str, bytes]]
 
 
 @dataclass(frozen=True)
 class ViewerZip:
-    """The zip's fixed facts: ``run.json``'s format name and version, the folder under the
-    exports and the page's file names (in the package, and beside the zip), the thumbnail's
-    long edge, and the memory budget per section in flight so concurrent sections fit in
-    :func:`~langslice.job.exports.exporter.sections_cost`."""
+    """The zip's fixed facts: ``run.json``'s format and version, the page (in the package and
+    beside the zip), the thumbnail's long edge, the JPEG qualities, the threads at most, a
+    section's memory in flight, and the tiles: ``tile_px`` a side plus ``overlap_px`` on every
+    side but the image's edge (Deep Zoom's), blocks of ``2 ** block_levels`` tiles a side,
+    reads of at most ``chunk_max_px`` a side."""
 
     format_name: str = "langslice-viewer"
     version: int = 2
-    folder: str = "viewer"
     page_source: str = "viewer.html"
     page_file: str = "index.html"
     thumb_long_edge_px: int = 384
+    tile_quality: int = 88
+    thumb_quality: int = 92
     max_workers: int = 4
     bytes_per_file_px: int = 24
     min_section_bytes: int = 64 * 1024 * 1024
     windowed_section_bytes: int = 256 * 1024 * 1024
+    tile_px: int = 512
+    overlap_px: int = 1
+    block_levels: int = 2
+    chunk_max_px: int = 4096
 
 
 VIEWER_ZIP = ViewerZip()
@@ -97,9 +97,271 @@ def job_name(folder: Path) -> str:
     return (folder.parent if folder.name == JOB_DIRNAME else folder).name or "langslice"
 
 
+def _shift(dx: float, dy: float) -> np.ndarray:
+    return np.array([[1.0, 0.0, dx], [0.0, 1.0, dy], [0.0, 0.0, 1.0]])
+
+
+def _ceil(value: int, unit: int) -> int:
+    return -(-value // unit)
+
+
+@dataclass(frozen=True)
+class Orientation:
+    """How a section's file lies on its display, turned then flipped: ``to_display`` 3x3 on
+    continuous ``[x, y, 1]``, from LangSlice's own grids of the section, and the display's
+    ``size``."""
+
+    file_size: tuple[int, int]
+    size: tuple[int, int]
+    to_display: np.ndarray
+
+    @classmethod
+    def of(cls, file_size: tuple[int, int], rotation_deg: int, *, flip: bool) -> Orientation:
+        """The orientation of a file of *file_size* shown turned by *rotation_deg*, *flip*."""
+        size = turned(file_size, rotation_deg)
+        stored = section_grid(
+            file_size, size, rotation_deg, flip=flip, space="stored", spacing_mm=1.0
+        )
+        shown = section_grid(size, size, rotation_deg, flip=flip, space="oriented", spacing_mm=1.0)
+        centres = np.linalg.inv(shown.affine) @ stored.affine
+        exact = np.rint(_shift(0.5, 0.5) @ centres @ _shift(-0.5, -0.5))
+        return cls((int(file_size[0]), int(file_size[1])), size, exact)
+
+    def file_box(self, box: Box) -> Box:
+        """The file pixels ``(x0, y0, x1, y1)`` under the display box *box*."""
+        x0, y0, x1, y1 = box
+        back = np.linalg.inv(self.to_display) @ np.array([[x0, y0, 1.0], [x1, y1, 1.0]]).T
+        low, high = np.rint(back.min(axis=1)).astype(int), np.rint(back.max(axis=1)).astype(int)
+        return int(low[0]), int(low[1]), int(high[0]), int(high[1])
+
+    def orient(self, planes: np.ndarray) -> np.ndarray:
+        """File-oriented planes ``(channels, rows, cols)`` as the display shows them."""
+        linear = self.to_display[:2, :2]
+        swapped = abs(linear[0, 0]) < 0.5
+        held = planes.transpose(0, 2, 1) if swapped else planes
+        if (linear[0, 1] if swapped else linear[0, 0]) < 0:
+            held = held[:, :, ::-1]
+        if (linear[1, 0] if swapped else linear[1, 1]) < 0:
+            held = held[:, ::-1, :]
+        return np.ascontiguousarray(held)
+
+
+def halve(planes: np.ndarray) -> np.ndarray:
+    """*planes* ``(channels, rows, cols)`` at half size by area averaging; an odd last row or
+    column is averaged on its own."""
+    rows, cols = planes.shape[1:]
+    if rows % 2:
+        planes = np.concatenate([planes, planes[:, -1:, :]], axis=1)
+    if cols % 2:
+        planes = np.concatenate([planes, planes[:, :, -1:]], axis=2)
+    size = (planes.shape[2] // 2, planes.shape[1] // 2)
+    return np.stack(
+        [cv2.resize(np.ascontiguousarray(p), size, interpolation=cv2.INTER_AREA) for p in planes]
+    )
+
+
+def _resized(plane: np.ndarray, size: tuple[int, int], method: int) -> np.ndarray:
+    return np.asarray(cv2.resize(plane.astype(np.float32), size, interpolation=method))
+
+
+def as_bytes(planes: np.ndarray) -> np.ndarray:
+    """Planes rounded to 8 bits."""
+    return np.clip(np.rint(planes), 0, 255).astype(np.uint8)
+
+
+@dataclass
+class Shown:
+    """One section as the zip shows it: its file's pixels as working-plane values (float32,
+    0 to 255, a plane per channel; a windowable file read window by window, any other decoded
+    once until :meth:`release`), on the display of ``orientation`` in ``levels`` levels (the
+    last one tile), and its channels' default ``limits``."""
+
+    workspace: Workspace
+    record: SectionRecord
+    path: str
+    names: tuple[str, ...]
+    ranges: dict[str, IntensityRange]
+    pages: int
+    is_windowed: bool
+    orientation: Orientation
+    levels: int
+    limits: list[tuple[float, float]] = field(default_factory=list[tuple[float, float]])
+    decoded: list[np.ndarray] | None = field(default=None, repr=False)
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    @classmethod
+    def open(cls, workspace: Workspace, record: SectionRecord) -> Shown | Skipped:
+        """The file of *record* with its channels as the workspace reads them, or skipped."""
+        try:
+            path = workspace.image_path(record.id)
+            windows = record.id in workspace.originals or windowed(path)
+            names, ranges = (
+                tuple(workspace.channel_names(record.id)),
+                workspace.intensity_ranges(record.id),
+            )
+            size, pages = workspace.file_size(record.id), section_file(path).pages
+        except IMAGE_FAILURES as exc:
+            return Skipped(record.id, f"the image cannot be read: {exc}")
+        orientation = Orientation.of(size, int(record.rotation_deg), flip=bool(record.flip))
+        levels = 1
+        while max(_ceil(edge, 1 << (levels - 1)) for edge in orientation.size) > (
+            VIEWER_ZIP.tile_px
+        ):
+            levels += 1
+        return cls(workspace, record, path, names, ranges, pages, windows, orientation, levels)
+
+    @property
+    def size(self) -> tuple[int, int]:
+        """Level 0's ``(width, height)``."""
+        return self.orientation.size
+
+    @property
+    def memory_bytes(self) -> int:
+        """The section's memory in flight."""
+        if self.is_windowed:
+            return VIEWER_ZIP.windowed_section_bytes
+        width, height = self.orientation.file_size
+        return max(VIEWER_ZIP.min_section_bytes, width * height * VIEWER_ZIP.bytes_per_file_px)
+
+    @property
+    def block_levels(self) -> int:
+        """The levels one block makes (0 to this)."""
+        return min(VIEWER_ZIP.block_levels, self.levels - 1)
+
+    def level_size(self, level: int) -> tuple[int, int]:
+        """Level *level*'s ``(width, height)``."""
+        return _ceil(self.size[0], 1 << level), _ceil(self.size[1], 1 << level)
+
+    def tiles(self, level: int) -> tuple[int, int]:
+        """Level *level*'s ``(columns, rows)`` of tiles."""
+        width, height = self.level_size(level)
+        return _ceil(width, VIEWER_ZIP.tile_px), _ceil(height, VIEWER_ZIP.tile_px)
+
+    def thumb_level(self) -> int:
+        """The coarsest level whose long edge is still the thumbnail's or more (0 when none)."""
+        level = 0
+        while level + 1 < self.levels and max(self.level_size(level + 1)) >= (
+            VIEWER_ZIP.thumb_long_edge_px
+        ):
+            level += 1
+        return level
+
+    def release(self) -> None:
+        """Let a decoded file go."""
+        with self.lock:
+            self.decoded = None
+
+    def planes(self, box: Box) -> np.ndarray:
+        """The file pixels in *box* ``(x0, y0, x1, y1)``, ``(channels, rows, cols)``."""
+        x0, y0, x1, y1 = box
+        if self.is_windowed:
+            region = section_region(self.workspace, self.record.id, box, 1)
+            if region.stride != 1 or not math.isclose(region.downsample, 1.0):
+                raise ValueError(f"{self.path}: a window of {box} was not read at full resolution")
+            pages = region.pages
+        else:
+            with self.lock:
+                if self.decoded is None:
+                    self.decoded = read_pages(self.path)
+                pages = [page[y0:y1, x0:x1] for page in self.decoded]
+        if len(pages) == 1 and pages[0].dtype == np.uint8:
+            page = pages[0]
+            if page.ndim == 2:
+                return np.ascontiguousarray(page[None], dtype=np.float32)
+            if self.names == ("gray",):
+                return np.ascontiguousarray(page[None, ..., 0], dtype=np.float32)
+            return np.ascontiguousarray(page[..., :3].transpose(2, 0, 1), dtype=np.float32)
+        planes = window_planes(pages, self.names, self.ranges)
+        stacked = np.stack(planes).astype(np.float32, copy=False)
+        stacked *= np.float32(255.0)
+        return stacked
+
+    def display(self, box: Box) -> np.ndarray:
+        """Level-0 display pixels *box* ``(x0, y0, x1, y1)``, ``(channels, rows, cols)``
+        float32, read in chunks of at most ``chunk_max_px`` a side."""
+        x0, y0, x1, y1 = box
+        most = int(math.sqrt(MAX_READ_PIXELS / max(1, self.pages)))
+        step = max(1, min(VIEWER_ZIP.chunk_max_px, most))
+        out = np.empty((0, 0, 0), dtype=np.float32)
+        for cy in range(y0, y1, step):
+            for cx in range(x0, x1, step):
+                cx1, cy1 = min(cx + step, x1), min(cy + step, y1)
+                shown = self.orientation.orient(
+                    self.planes(self.orientation.file_box((cx, cy, cx1, cy1)))
+                )
+                if shown.shape[1:] != (cy1 - cy, cx1 - cx):
+                    raise ValueError(
+                        f"{self.path}: read {shown.shape[1:]} for {cy1 - cy, cx1 - cx}"
+                    )
+                if (cx, cy) == (x0, y0):
+                    if (cx1, cy1) == (x1, y1):
+                        return shown
+                    out = np.empty((shown.shape[0], y1 - y0, x1 - x0), dtype=np.float32)
+                out[:, cy - y0 : cy1 - y0, cx - x0 : cx1 - x0] = shown
+        return out
+
+    def cut(
+        self, level: int, planes: np.ndarray, origin: tuple[int, int], cols: range, rows: range
+    ) -> list[Tile]:
+        """The tiles *cols* x *rows* of *level*, overlap included, cut from *planes* (level
+        pixels from *origin*)."""
+        width, height = self.level_size(level)
+        size, overlap = VIEWER_ZIP.tile_px, VIEWER_ZIP.overlap_px
+        found: list[Tile] = []
+        for row in rows:
+            for col in cols:
+                x0 = col * size - (overlap if col > 0 else 0) - origin[0]
+                y0 = row * size - (overlap if row > 0 else 0) - origin[1]
+                x1 = min((col + 1) * size + overlap, width) - origin[0]
+                y1 = min((row + 1) * size + overlap, height) - origin[1]
+                tile = planes[:, y0:y1, x0:x1]
+                if tile.shape[1:] != (y1 - y0, x1 - x0):
+                    raise ValueError(f"tile {level}/{col}_{row} is {tile.shape[1:]}")
+                found.append((col, row, tile))
+        return found
+
+    def box(self, at: tuple[int, int], level: int, margin: int = 0) -> Box:
+        """The pixels ``(x0, y0, x1, y1)`` of level *level* the block *at* covers, *margin*
+        level-0 pixels wider on every side but the image's edge."""
+        span = VIEWER_ZIP.tile_px << self.block_levels
+        width, height = self.level_size(level)
+        x0, y0 = (max(0, (edge * span - margin) >> level) for edge in at)
+        x1 = min(width, ((at[0] + 1) * span + margin) >> level)
+        y1 = min(height, ((at[1] + 1) * span + margin) >> level)
+        return x0, y0, x1, y1
+
+    def block(
+        self, at: tuple[int, int], keep: int, encode: Callable[[int, list[Tile]], Entries]
+    ) -> tuple[Entries, int, int, np.ndarray]:
+        """The block *at* ``(bx, by)``: its tiles of levels 0 to ``block_levels`` as *encode*
+        makes them, and its part of level *keep* in 8 bits with that part's origin."""
+        top = self.block_levels
+        read = self.box(at, 0, 1 << top)
+        planes = self.display(read)
+        entries: Entries = []
+        kept_at, kept = (0, 0), np.zeros((0, 0, 0), dtype=np.uint8)
+        for level in range(top + 1):
+            if level:
+                planes = halve(planes)
+            origin = (read[0] >> level, read[1] >> level)
+            per = 1 << (top - level)
+            cols, rows = self.tiles(level)
+            within = (
+                range(at[0] * per, min((at[0] + 1) * per, cols)),
+                range(at[1] * per, min((at[1] + 1) * per, rows)),
+            )
+            entries += encode(level, self.cut(level, planes, origin, *within))
+            if level == keep:
+                x0, y0, x1, y1 = self.box(at, level)
+                part = planes[:, y0 - origin[1] : y1 - origin[1], x0 - origin[0] : x1 - origin[0]]
+                kept_at, kept = (x0, y0), as_bytes(part)
+        return entries, *kept_at, kept
+
+
 @dataclass(frozen=True)
 class Layer:
-    """A layer of borders: its key, its label and the stack it is traced from."""
+    """A layer of borders: its key, its label, the stack it is traced from and, for another
+    job's, its sections by image file name."""
 
     key: str
     label: str
@@ -107,26 +369,22 @@ class Layer:
     by_file: dict[str, SectionRecord] = field(default_factory=dict[str, SectionRecord])
 
 
-def _shared_atlas(placed: Placed) -> Callable[[str], Any]:
-    held = placed.workspace
-
-    def load(name: str) -> Any:
-        return held.atlas if name == held.settings.atlas else held.atlas_loader(name)
-
-    return load
-
-
 def compared(placed: Placed, folder: str, number: int) -> Layer:
-    """The job in *folder* as layer ``j<number>`` (refused for a folder that holds no
-    job, or a job on another atlas or plane)."""
+    """The job in *folder* as layer ``j<number>``; refused for a folder without a job, or a job
+    on another atlas or plane."""
     from langslice.job.job import Job
 
     try:
         found = find(folder)
         spec = read_spec(found)
-    except NoJob as exc:
+    except NoJobError as exc:
         raise RefusedError(f"compare: {exc}") from exc
-    workspace = context(spec, found, atlas_loader=_shared_atlas(placed))
+    held = placed.workspace
+
+    def load(name: str) -> BrainAtlas:
+        return held.atlas if name == held.settings.atlas else held.atlas_loader(name)
+
+    workspace = context(spec, found, atlas_loader=load)
     job = Job.load(spec, workspace, folder=found, persist=False)
     with job.reading():
         state = copy.deepcopy(job.state)
@@ -139,608 +397,336 @@ def compared(placed: Placed, folder: str, number: int) -> Layer:
     return Layer(f"j{number}", job_name(found), Placed(job, workspace, state), by_file)
 
 
-@dataclass
-class Plan:
-    """One section as it goes into the zip: its key, its pixels and pyramid, and its record in
-    ``run.json``."""
-
-    key: str
-    record: SectionRecord
-    source: Source
-    pyramid: Pyramid
-    limits: list[tuple[float, float]]
-    entry: dict[str, Any]
-
-
 @dataclass(frozen=True)
-class _SectionBuilt:
-    """One section's encoded zip entries, border payload and metadata ready for the archive."""
+class Borders:
+    """One section's stage, the layers it has borders in, its ``borders.json`` (None when
+    unplaced), the region ids drawn and why it is unplaced."""
 
-    entries: list[tuple[str, bytes]]
-    thumb: bytes
-    borders_json: bytes | None
-    drawn: set[int]
-    stage: str
+    stage: Stage
     layers: list[str]
-    unplaced_reason: str
+    data: bytes | None
+    drawn: set[int]
+    unplaced: str = ""
 
 
-def _trace_with(
-    atlas: object,
-    frame: SectionFrame,
-    warp: DeformableRecord | None,
-    ontology: Ontology,
-    levels: list[DetailLevel],
-    to_level0: np.ndarray,
-    file_size: tuple[int, int],
-) -> Traced:
-    """Trace one layer's borders from an already-loaded *frame* and *warp*."""
-    scale = np.diag([file_size[0] / frame.file_size[0], file_size[1] / frame.file_size[1], 1.0])
-    grid = label_grid(atlas, frame, warp)
-    return trace(ontology, grid, levels, to_level0 @ scale @ grid.to_file(frame.file_size))
-
-
-def _section_border_tasks(
-    plan: Plan,
-    layers: list[Layer],
-    ontology: Ontology,
-    levels: list[DetailLevel],
-) -> tuple[str, list[tuple[str, Callable[[], Traced]]], str]:
-    """Build the tracing callables for *plan*'s layers, loading ``final``'s frame and warp once.
-
-    Returns ``(stage, [(layer_key, callable), ...], unplaced_reason)``.
-    """
-    record, pyramid = plan.record, plan.pyramid
-    unit = 1.0 / (1 << pyramid.skip)
-    to_level0 = np.diag([unit, unit, 1.0]) @ pyramid.orientation.to_display
-    file_size = pyramid.orientation.file_size
-    name = str(plan.entry["file"])
-    final = layers[0]
-    problem = placement_problem(final.placed.state, record)
+def _borders(
+    section: Shown, layers: list[Layer], ontology: Ontology, levels: list[DetailLevel]
+) -> Borders:
+    """Trace *section*'s borders in every layer it is placed in."""
+    record, final = section.record, layers[0]
+    problem = placement_problem(record)
     if problem is not None:
-        return "unplaced", [], problem
+        return Borders("unplaced", [], None, set(), problem)
     try:
         frame = section_frame(final.placed.state, final.placed.workspace, record)
-        warp = final.placed.warp(record)[0]
+        warp = final.placed.warp(record)
     except (OSError, ValueError) as exc:
-        return "unplaced", [], str(exc)
-    stage = (
+        return Borders("unplaced", [], None, set(), str(exc))
+    stage: Stage = (
         "warped" if warp is not None else "linear" if record.transform is not None else "positioned"
     )
-    atlas = final.placed.workspace.atlas
-    tasks: list[tuple[str, Callable[[], Traced]]] = [
-        (
-            "final",
-            partial(_trace_with, atlas, frame, warp, ontology, levels, to_level0, file_size),
-        )
+    jobs: list[tuple[str, Placed, SectionFrame, DeformableRecord | None]] = [
+        ("final", final.placed, frame, warp)
     ]
     if warp is not None:
-        tasks.append(
-            (
-                "linear",
-                partial(_trace_with, atlas, frame, None, ontology, levels, to_level0, file_size),
-            )
-        )
+        jobs.append(("linear", final.placed, frame, None))
     for layer in layers[1:]:
-        held = layer.by_file.get(name)
-        if held is None or placement_problem(layer.placed.state, held) is not None:
+        other = layer.by_file.get(Path(section.path).name)
+        if other is None or placement_problem(other) is not None:
             continue
         try:
-            other_frame = section_frame(layer.placed.state, layer.placed.workspace, held)
-            other_warp = layer.placed.warp(held)[0]
+            other_frame = section_frame(layer.placed.state, layer.placed.workspace, other)
+            jobs.append((layer.key, layer.placed, other_frame, layer.placed.warp(other)))
         except (OSError, ValueError):
             continue
-        tasks.append(
-            (
-                layer.key,
-                partial(
-                    _trace_with,
-                    layer.placed.workspace.atlas,
-                    other_frame,
-                    other_warp,
-                    ontology,
-                    levels,
-                    to_level0,
-                    file_size,
-                ),
-            )
-        )
-    return stage, tasks, ""
+    traced_levels: dict[str, object] = {}
+    left: dict[str, object] = {}
+    drawn: set[int] = set()
+    width, height = section.orientation.file_size
+    for key, placed, held_frame, held_warp in jobs:
+        scale = np.diag([width / held_frame.file_size[0], height / held_frame.file_size[1], 1.0])
+        grid = label_grid(placed.workspace.atlas, held_frame, held_warp)
+        to_display = section.orientation.to_display @ scale @ grid.to_file(held_frame.file_size)
+        traced = trace(ontology, grid, levels, to_display)
+        traced_levels[key], left[key] = traced.levels, traced.left
+        drawn |= traced.drawn
+    data = {"unit": RING_UNIT_PX, "layers": traced_levels, "left": left}
+    return Borders(stage, [job[0] for job in jobs], _compact(data), drawn)
 
 
-def _ordered(
-    pool: ThreadPoolExecutor, calls: Iterable[Callable[[], Result]], ahead: int
-) -> Iterator[Result]:
-    """Each call's result in order, at most *ahead* calls submitted and not yet taken."""
-    pending: deque[Future[Result]] = deque()
-    for call in calls:
-        pending.append(pool.submit(call))
-        if len(pending) >= ahead:
-            yield pending.popleft().result()
-    while pending:
-        yield pending.popleft().result()
+def _compact(value: object) -> bytes:
+    return json.dumps(value, separators=(",", ":")).encode("ascii")
 
 
 def _jpeg(planes: np.ndarray, quality: int) -> bytes:
-    shown = (
-        planes[0] if planes.shape[0] == 1 else np.ascontiguousarray(planes[::-1].transpose(1, 2, 0))
-    )
+    shown = planes[0] if len(planes) == 1 else np.ascontiguousarray(planes[::-1].transpose(1, 2, 0))
     done, encoded = cv2.imencode(".jpg", shown, [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
     if not done:
         raise ValueError("a tile could not be encoded as JPEG")
     return encoded.tobytes()
 
 
-def _section_bytes(source: Source) -> int:
-    """Estimated peak memory for one viewer section in flight."""
-    if source.is_windowed:
-        return VIEWER_ZIP.windowed_section_bytes
-    pixels = source.file_size[0] * source.file_size[1]
-    return max(VIEWER_ZIP.min_section_bytes, pixels * VIEWER_ZIP.bytes_per_file_px)
+@dataclass(frozen=True)
+class Channel:
+    """One channel's name, colour and default limits in mode ``channels``."""
 
-
-def _open_source(placed: Placed, record: SectionRecord) -> tuple[SectionRecord, Source | Exception]:
-    try:
-        return record, Source.open(placed.workspace, record.id)
-    except IMAGE_FAILURES as exc:
-        return record, exc
+    name: str
+    color: tuple[int, int, int]
+    limits: tuple[float, float]
 
 
 @dataclass
-class Archive:
-    """The zip being written: JPEG entries stored, JSON entries deflated."""
+class _Zip:
+    """The zip being written: JPEG tiles stored, every other entry deflated, all stamped
+    *stamp*; ``jpegs`` counts the JPEGs."""
 
-    handle: zipfile.ZipFile
+    archive: zipfile.ZipFile
     stamp: tuple[int, int, int, int, int, int]
     jpegs: int = 0
 
     def put(self, name: str, data: bytes) -> None:
-        """Write the entry *name*, stored for a JPEG, deflated for anything else."""
-        jpeg = name.endswith(".jpg")
+        """Add the entry *name* holding *data*."""
         info = zipfile.ZipInfo(name, date_time=self.stamp)
+        jpeg = name.endswith(".jpg")
         info.compress_type = zipfile.ZIP_STORED if jpeg else zipfile.ZIP_DEFLATED
-        self.handle.writestr(info, data)
+        self.archive.writestr(info, data)
         self.jpegs += int(jpeg)
 
-    def put_json(self, name: str, value: Any) -> None:
-        """Write *value* as compact JSON."""
-        self.put(name, json.dumps(value, separators=(",", ":")).encode("ascii"))
 
-
-@dataclass(frozen=True)
-class Viewer:
-    """The job as one ZIP for the run viewer page (see the module text).
-
-    Attributes
-    ----------
-    sections
-        The ids of the sections written (every section when empty).
-    compare
-        Other job folders of the same images, each a layer of borders, matched by file name.
-    finest_um
-        The level-0 pixel size asked for: the file is reduced by the power of two that brings
-        its pixel nearest to it, never enlarged (None: the file's own pixels).
-    quality
-        The tiles' JPEG quality, 1 to 100.
-    """
-
-    name: str = "viewer"
-    label: str = "Run viewer (.zip)"
-    about: str = (
-        "Opens in the LangSlice run viewer: each section deep-zoomable under its atlas "
-        "borders, its warp included."
+def _opened(
+    workspace: Workspace, records: list[SectionRecord]
+) -> tuple[list[Shown], list[Skipped], ImageMode]:
+    """The sections whose image can be read, the others, and the zip's image mode: RGB when
+    every one is an 8-bit colour page, else each channel apart with its default limits;
+    refused when none can be read."""
+    opened = executor.parallel_map(
+        lambda record: Shown.open(workspace, record), records, cost=executor.Cost(cpu=0)
     )
-    group: ExportGroup | None = ExportGroup.ANALYSE
-    slow: str = "Every section's image is written at full resolution; a big slide takes minutes."
-    sections: tuple[str, ...] = ()
-    compare: tuple[str, ...] = ()
-    finest_um: float | None = None
-    quality: int = 88
-
-    def _checked(self) -> list[str]:
-        if not 1 <= int(self.quality) <= 100:
-            raise RefusedError("quality is 1 to 100")
-        if self.finest_um is not None and not (
-            math.isfinite(float(self.finest_um)) and float(self.finest_um) > 0
-        ):
-            raise RefusedError("finest_um is a positive number")
-        return [self.compare] if isinstance(self.compare, str) else [str(f) for f in self.compare]
-
-    def _skip(self, um_per_px: float | None) -> int:
-        if self.finest_um is None or um_per_px is None or um_per_px <= 0:
-            return 0
-        halvings = round(math.log2(float(self.finest_um) / um_per_px))
-        return int(min(TILING.max_skip, max(0, halvings)))
-
-    def write(self, placed: Placed, out: Path) -> Written:
-        """Write the zip and the page beside it (refused when no section's image can
-        be read)."""
-        started = time.perf_counter()
-        folders = self._checked()
-        chosen = set(self.sections)
-        records = [r for r in placed.state.in_order() if not chosen or r.id in chosen]
-        title = job_name(Path(placed.job.layout.folder))
-        folder = out / VIEWER_ZIP.folder
-        path = folder / f"{safe_name(title)}.zip"
-        if not placed.persist:
-            return Written(path=str(path), sections=[r.id for r in records], written=False)
-        layers = [Layer("final", title if folders else "Registration", placed)]
-        layers += [compared(placed, item, number) for number, item in enumerate(folders, 1)]
-        skipped: list[dict[str, str]] = []
-        sources: list[tuple[SectionRecord, Source]] = []
-        opened = executor.map(partial(_open_source, placed), records, cost=executor.Cost(cpu=0))
-        for record, result in opened:
-            if isinstance(result, Exception):
-                skipped.append({"id": record.id, "reason": f"the image cannot be read: {result}"})
-            else:
-                sources.append((record, result))
-        if not sources:
-            raise RefusedError(
-                "no section's image could be read; each skipped section's reason is under skipped",
-                skipped=skipped,
-            )
-        cost = sections_cost(max(_section_bytes(source) for _record, source in sources))
-        items = max(
-            len(sources),
-            max(
-                len(Pyramid.of(Orientation.of(s.file_size, 0, False), 0).blocks())
-                for _, s in sources
-            ),
+    skipped = [item for item in opened if isinstance(item, Skipped)]
+    shown = [item for item in opened if isinstance(item, Shown)]
+    if not shown:
+        raise RefusedError(
+            "no section's image could be read; each skipped section's reason is under skipped",
+            skipped=[asdict(item) for item in skipped],
         )
-        workers = min(VIEWER_ZIP.max_workers, executor.workers_for(items, cost))
-        with (
-            executor.turns(executor.Cost(cpu=workers)),
-            ThreadPoolExecutor(workers, thread_name_prefix="langslice-viewer") as pool,
-            atomic_file(path, "wb") as handle,
-        ):
-            facts = self._write_zip(placed, layers, sources, handle, pool, workers)
-        page = Path(__file__).with_name(VIEWER_ZIP.page_source)
-        files = [(str(path), "viewer_zip")]
-        if page.is_file():
-            target = folder / VIEWER_ZIP.page_file
-            with atomic_file(target, "wb") as copied:
-                copied.write(page.read_bytes())
-            files.append((str(target), "viewer_page"))
-        written = [r.id for r, _source in sources]
-        return Written(
-            path=str(path),
-            message=f"{len(written)} sections, {facts['tiles']} tiles",
-            files=files,
-            sections=written,
-            skipped=skipped,
-            seconds=time.perf_counter() - started,
-            facts=facts,
-        )
+    rgb = all(
+        item.names == RGB_CHANNEL_NAMES
+        and item.pages == 1
+        and all(held == IntensityRange(0.0, 255.0) for held in item.ranges.values())
+        for item in shown
+    )
+    if rgb:
+        return shown, skipped, "rgb"
 
-    def _write_zip(
-        self,
-        placed: Placed,
-        layers: list[Layer],
-        sources: list[tuple[SectionRecord, Source]],
-        handle: IO[bytes],
-        pool: ThreadPoolExecutor,
-        workers: int,
-    ) -> dict[str, Any]:
-        workspace = placed.workspace
-        ontology = ontology_of(workspace.atlas)
-        levels = detail_levels(ontology)
-        rgb = all(
-            source.names == RGB_CHANNEL_NAMES
-            and source.pages == 1
-            and all(held.dtype == "uint8" for held in source.ranges.values())
-            for _record, source in sources
-        )
-        plans = list(
-            pool.map(
-                lambda item: self._plan(placed, item[1][0], item[1][1], f"{item[0]:03d}", rgb),
-                enumerate(sources),
-            )
-        )
-        channels = self._channels(plans, rgb)
-        drawn: set[int] = set()
-        unplaced: list[dict[str, str]] = []
-        stamp = time.localtime()[:6]
-        with zipfile.ZipFile(handle, "w", allowZip64=True) as zipped:
-            archive = Archive(zipped, (stamp[0], stamp[1], stamp[2], stamp[3], stamp[4], stamp[5]))
-            if len(plans) < workers:
-                for plan in plans:
-                    self._write_section_parallel(
-                        archive,
-                        plan,
-                        layers,
-                        ontology,
-                        levels,
-                        channels,
-                        rgb,
-                        pool,
-                        workers,
-                        drawn,
-                        unplaced,
-                    )
-            else:
-                calls = [
-                    partial(self._build_section, plan, layers, ontology, levels, channels, rgb)
-                    for plan in plans
-                ]
-                for plan, built in zip(plans, _ordered(pool, calls, workers), strict=True):
-                    for name, data in built.entries:
-                        archive.put(name, data)
-                    archive.put(f"sections/{plan.key}/thumb.jpg", built.thumb)
-                    if built.borders_json is not None:
-                        archive.put(f"sections/{plan.key}/borders.json", built.borders_json)
-                        drawn |= built.drawn
-                    plan.entry["stage"] = built.stage
-                    plan.entry["layers"] = built.layers
-                    if built.unplaced_reason:
-                        unplaced.append({"id": plan.record.id, "reason": built.unplaced_reason})
-            listed = {key for plan in plans for key in plan.entry["layers"]}
-            run = {
-                "format": VIEWER_ZIP.format_name,
-                "version": VIEWER_ZIP.version,
-                "title": job_name(Path(placed.job.layout.folder)),
-                "created": datetime.now().astimezone().isoformat(timespec="seconds"),
-                "langslice": __version__,
-                "atlas": {
-                    "name": atlas_facts(workspace.atlas)["name"],
-                    "resolution_um": atlas_facts(workspace.atlas)["resolution_um"],
-                },
-                "plane": str(placed.state.plane),
-                "tile": {"size": TILING.size_px, "overlap": TILING.overlap_px, "format": "jpg"},
-                "image": {"mode": "rgb" if rgb else "channels", "channels": channels},
-                "levels": [
-                    {"key": level.key, "label": level.label, "depth": level.depth}
-                    for level in levels
-                ],
-                "layers": [
-                    {"key": layer.key, "label": layer.label}
-                    for layer in self._run_layers(layers, listed)
-                ],
-                "regions": region_table(ontology, drawn),
-                "sections": [plan.entry for plan in plans],
-            }
-            archive.put_json("run.json", run)
-        return {
-            "tiles": archive.jpegs - len(plans),
-            "layers": [layer.key for layer in self._run_layers(layers, listed)],
-            "unplaced": unplaced,
-        }
+    def with_limits(item: Shown) -> Shown:
+        planes = workspace.section_channels(item.record.id)[1]
+        return replace(item, limits=auto_limits(list(planes)))
 
-    def _build_section(
-        self,
-        plan: Plan,
-        layers: list[Layer],
-        ontology: Ontology,
-        levels: list[DetailLevel],
-        channels: list[dict[str, Any]],
-        rgb: bool,
-    ) -> _SectionBuilt:
-        """Encode one section's tiles, thumbnail and borders on a worker thread."""
-        entries, thumb_source = self._tiles_serial(plan, rgb)
-        thumb = _jpeg(self._look(thumb_source, channels, rgb), 92)
-        stage, tasks, unplaced_reason = _section_border_tasks(plan, layers, ontology, levels)
-        if not tasks:
-            return _SectionBuilt(entries, thumb, None, set(), stage, [], unplaced_reason)
-        drawn: set[int] = set()
-        traced_layers: dict[str, Any] = {}
-        left: dict[str, Any] = {}
-        for key, call in tasks:
-            traced = call()
-            traced_layers[key] = traced.levels
-            left[key] = traced.left
-            drawn |= traced.drawn
-        borders_json = json.dumps(
-            {"unit": OUTLINES.unit, "layers": traced_layers, "left": left}, separators=(",", ":")
-        ).encode("ascii")
-        return _SectionBuilt(
-            entries,
-            thumb,
-            borders_json,
-            drawn,
-            stage,
-            [key for key, _call in tasks],
-            unplaced_reason,
-        )
-
-    def _write_section_parallel(
-        self,
-        archive: Archive,
-        plan: Plan,
-        layers: list[Layer],
-        ontology: Ontology,
-        levels: list[DetailLevel],
-        channels: list[dict[str, Any]],
-        rgb: bool,
-        pool: ThreadPoolExecutor,
-        workers: int,
-        drawn: set[int],
-        unplaced: list[dict[str, str]],
-    ) -> None:
-        """Write one section with its blocks and border layers spread across *pool*."""
-        stage, tasks, unplaced_reason = _section_border_tasks(plan, layers, ontology, levels)
-        tracings = [(key, pool.submit(call)) for key, call in tasks]
-        plan.entry["stage"] = stage
-        plan.entry["layers"] = [key for key, _call in tasks]
-        if unplaced_reason:
-            unplaced.append({"id": plan.record.id, "reason": unplaced_reason})
-        with plan.source.loaded():
-            thumb = self._tiles(archive, plan, rgb, pool, workers)
-        archive.put(f"sections/{plan.key}/thumb.jpg", _jpeg(self._look(thumb, channels, rgb), 92))
-        if tracings:
-            traced_layers: dict[str, Any] = {}
-            left: dict[str, Any] = {}
-            for key, future in tracings:
-                traced = future.result()
-                traced_layers[key] = traced.levels
-                left[key] = traced.left
-                drawn |= traced.drawn
-            archive.put_json(
-                f"sections/{plan.key}/borders.json",
-                {"unit": OUTLINES.unit, "layers": traced_layers, "left": left},
-            )
-
-    @staticmethod
-    def _run_layers(layers: list[Layer], listed: set[str]) -> list[Layer]:
-        final, *others = layers
-        label = "Before warp" if not others else f"{final.label}, before warp"
-        linear = Layer("linear", label, final.placed)
-        return [final, *([linear] if "linear" in listed else []), *others]
-
-    def _plan(
-        self, placed: Placed, record: SectionRecord, source: Source, key: str, rgb: bool
-    ) -> Plan:
-        workspace = placed.workspace
-        um, _source = workspace.calibration(record.id)
-        orientation = Orientation.of(source.file_size, int(record.rotation_deg), bool(record.flip))
-        skip = self._skip(um)
-        pyramid = Pyramid.of(orientation, skip)
-        limits = [] if rgb else auto_limits(list(workspace.section_channels(record.id)[1]))
-        position = float(record.position_mm)
-        entry: dict[str, Any] = {
-            "key": key,
-            "id": record.id,
-            "file": Path(workspace.image_path(record.id)).name,
-            "size": list(pyramid.size),
-            "levels": pyramid.count,
-            "um_per_px": None if um is None else float(um) * (1 << skip),
-            "position_mm": position if math.isfinite(position) else None,
-            "pitch_deg": float(record.pitch_deg),
-            "yaw_deg": float(record.yaw_deg),
-            "rotation_deg": int(record.rotation_deg),
-            "flip": bool(record.flip),
-            "stage": "unplaced",
-            "layers": [],
-            "damage": record.damage_note,
-        }
-        if not rgb:
-            entry["channel_limits"] = [[round(lo, 2), round(hi, 2)] for lo, hi in limits]
-        return Plan(key, record, source, pyramid, limits, entry)
-
-    def _channels(self, plans: list[Plan], rgb: bool) -> list[dict[str, Any]]:
-        if rgb:
-            return []
-        names = list(plans[0].source.names)
-        colours = channel_colors(names)
-        out: list[dict[str, Any]] = []
-        for index, (name, _word, colour) in enumerate(colours):
-            held = [plan.limits[index] for plan in plans if index < len(plan.limits)]
-            low = float(np.median([lo for lo, _hi in held])) if held else 0.0
-            high = float(np.median([hi for _lo, hi in held])) if held else 255.0
-            out.append(
-                {"name": name, "color": list(colour), "limits": [round(low, 2), round(high, 2)]}
-            )
-        return out
-
-    def _tile_encoder(
-        self, key: str, rgb: bool
-    ) -> Callable[[int, int, int, np.ndarray], list[tuple[str, bytes]]]:
-        quality = int(self.quality)
-
-        def encode(level: int, col: int, row: int, planes: np.ndarray) -> list[tuple[str, bytes]]:
-            stem = f"sections/{key}/tiles/{level}/{col}_{row}"
-            if rgb:
-                return [(f"{stem}.jpg", _jpeg(as_bytes(planes), quality))]
-            return [
-                (f"{stem}_{channel}.jpg", _jpeg(as_bytes(planes[channel : channel + 1]), quality))
-                for channel in range(planes.shape[0])
-            ]
-
-        return encode
-
-    def _tiles_serial(self, plan: Plan, rgb: bool) -> tuple[list[tuple[str, bytes]], np.ndarray]:
-        """Encode *plan*'s tiles on the current thread; return ``(entries, thumb_source)``."""
-        pyramid = plan.pyramid
-        encode = self._tile_encoder(plan.key, rgb)
-        top = pyramid.block_levels
-        thumb_level = pyramid.thumb_level(VIEWER_ZIP.thumb_long_edge_px)
-        keep_from = min(top, thumb_level)
-        whole: dict[int, np.ndarray] = {}
-        entries: list[tuple[str, bytes]] = []
-        with plan.source.loaded():
-            for at in pyramid.blocks():
-                done = block(plan.source, pyramid, at, keep_from, encode)
-                entries += done.entries
-                for level, (x0, y0, part) in done.kept.items():
-                    if level not in whole:
-                        width, height = pyramid.level_size(level)
-                        whole[level] = np.zeros((part.shape[0], height, width), dtype=np.uint8)
-                    whole[level][:, y0 : y0 + part.shape[1], x0 : x0 + part.shape[2]] = part
-        thumb_source = whole.get(thumb_level)
-        for level, planes, more in upper_levels(pyramid, whole[top], encode):
-            entries += more
-            if level == thumb_level:
-                thumb_source = as_bytes(planes)
-        assert thumb_source is not None
-        return entries, thumb_source
-
-    def _tiles(
-        self,
-        archive: Archive,
-        plan: Plan,
-        rgb: bool,
-        pool: ThreadPoolExecutor,
-        workers: int,
-    ) -> np.ndarray:
-        """Write *plan*'s tiles across *pool*; its image at the thumbnail's level."""
-        pyramid = plan.pyramid
-        encode = self._tile_encoder(plan.key, rgb)
-        top = pyramid.block_levels
-        thumb_level = pyramid.thumb_level(VIEWER_ZIP.thumb_long_edge_px)
-        keep_from = min(top, thumb_level)
-        whole: dict[int, np.ndarray] = {}
-        calls = [
-            partial(block, plan.source, pyramid, at, keep_from, encode) for at in pyramid.blocks()
-        ]
-        done: Block
-        for done in _ordered(pool, calls, 2 * workers):
-            for name, data in done.entries:
-                archive.put(name, data)
-            for level, (x0, y0, part) in done.kept.items():
-                if level not in whole:
-                    width, height = pyramid.level_size(level)
-                    whole[level] = np.zeros((part.shape[0], height, width), dtype=np.uint8)
-                whole[level][:, y0 : y0 + part.shape[1], x0 : x0 + part.shape[2]] = part
-        thumb_source = whole.get(thumb_level)
-        for level, planes, entries in upper_levels(pyramid, whole[top], encode):
-            for name, data in entries:
-                archive.put(name, data)
-            if level == thumb_level:
-                thumb_source = as_bytes(planes)
-        assert thumb_source is not None
-        return thumb_source
-
-    @staticmethod
-    def _look(planes: np.ndarray, channels: list[dict[str, Any]], rgb: bool) -> np.ndarray:
-        """The thumbnail: *planes* at :data:`VIEWER_ZIP`'s long edge, in the default look."""
-        _count, height, width = planes.shape
-        scale = VIEWER_ZIP.thumb_long_edge_px / float(max(width, height))
-        size = (max(1, round(width * scale)), max(1, round(height * scale)))
-        method = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
-        small = np.stack(
-            [cv2.resize(plane.astype(np.float32), size, interpolation=method) for plane in planes]
-        )
-        if rgb:
-            return as_bytes(small)
-        total = np.zeros((3, size[1], size[0]), dtype=np.float32)
-        for plane, channel in zip(small, channels, strict=False):
-            low, high = channel["limits"]
-            stretched = np.clip((plane - low) / max(high - low, 1e-6), 0.0, 1.0)
-            total += stretched[None] * np.asarray(channel["color"], dtype=np.float32)[:, None, None]
-        return as_bytes(total)
+    return executor.parallel_map(with_limits, shown, cost=executor.Cost(cpu=0)), skipped, "channels"
 
 
-def region_table(ontology: Ontology, drawn: Iterable[int]) -> dict[str, list[Any]]:
-    """``run.json``'s regions: every id drawn and every region above it."""
-    held: set[int] = set()
-    for sid in drawn:
-        held.add(sid)
-        held.update(ontology.ancestors(sid))
-    return {
-        str(sid): [
-            ontology.acronym[sid],
-            ontology.name[sid],
-            list(ontology.colour[sid]),
-            int(ontology.parent.get(sid, 0)),
-            int(ontology.depth[sid]),
-        ]
-        for sid in sorted(held)
+def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str]) -> Written:
+    """Write the zip of *sections* (every section when empty), with each job folder in
+    *compare* as a layer, and the page beside it; refused when no section's image can be read."""
+    title = job_name(Path(stack.job.layout.folder))
+    layers = [Layer("final", title if compare else "Registration", stack)]
+    layers += [compared(stack, item, number) for number, item in enumerate(compare, 1)]
+    shown, skipped, mode = _opened(
+        stack.workspace, [r for r in stack.state.in_order() if not sections or r.id in sections]
+    )
+    cost = sections_cost(max(item.memory_bytes for item in shown))
+    ontology = stack.workspace.atlas.ontology
+    levels = detail_levels(ontology)
+    borders = executor.parallel_map(
+        lambda item: _borders(item, layers, ontology, levels), shown, cost=cost
+    )
+    channels = _channels(shown, mode)
+    final, *others = layers
+    label = "Before warp" if not others else f"{final.label}, before warp"
+    listed = [final, Layer("linear", label, final.placed), *others]
+    if not any("linear" in traced.layers for traced in borders):
+        listed.pop(1)
+    facts = atlas_facts(stack.workspace.atlas)
+    run = {
+        "format": VIEWER_ZIP.format_name,
+        "version": VIEWER_ZIP.version,
+        "title": title,
+        "created": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "langslice": __version__,
+        "atlas": {"name": facts.name, "resolution_um": list(facts.resolution_um)},
+        "plane": str(stack.state.plane),
+        "tile": {"size": VIEWER_ZIP.tile_px, "overlap": VIEWER_ZIP.overlap_px, "format": "jpg"},
+        "image": {"mode": mode, "channels": [asdict(item) for item in channels]},
+        "levels": [{"key": lv.key, "label": lv.label, "depth": lv.depth} for lv in levels],
+        "layers": [{"key": layer.key, "label": layer.label} for layer in listed],
+        "regions": region_table(ontology, {sid for item in borders for sid in item.drawn}),
+        "sections": [
+            _entry(item, f"{index:03d}", traced, mode)
+            for index, (item, traced) in enumerate(zip(shown, borders, strict=True))
+        ],
     }
+    path = stack.out / "viewer" / f"{safe_name(title)}.zip"
+    tiles = _write_zip(path, shown, borders, run, mode=mode, cost=cost, channels=channels)
+    files = [path]
+    page = Path(__file__).with_name(VIEWER_ZIP.page_source)
+    if page.is_file():
+        with atomic_file(path.parent / VIEWER_ZIP.page_file, "wb") as copied:
+            copied.write(page.read_bytes())
+        files.append(path.parent / VIEWER_ZIP.page_file)
+    return Written(
+        path=path,
+        message=f"{len(shown)} sections, {tiles} tiles",
+        files=files,
+        sections=[section.record.id for section in shown],
+        skipped=skipped,
+        facts=ViewerFacts(
+            tiles=tiles,
+            layers=[layer.key for layer in listed],
+            unplaced=[
+                Skipped(item.record.id, traced.unplaced)
+                for item, traced in zip(shown, borders, strict=True)
+                if traced.unplaced
+            ],
+        ),
+    )
+
+
+def _write_zip(
+    path: Path,
+    shown: list[Shown],
+    borders: list[Borders],
+    run: Mapping[str, object],
+    *,
+    mode: ImageMode,
+    cost: executor.Cost,
+    channels: list[Channel],
+) -> int:
+    """Write the zip: each section's tiles, thumbnail and borders, then ``run.json``; the
+    tiles written."""
+    now = time.localtime()
+    stamp = (now.tm_year, now.tm_mon, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        atomic_file(path, "wb") as handle,
+        zipfile.ZipFile(handle, "w", allowZip64=True) as archive,
+    ):
+        written = _Zip(archive, stamp)
+        for index, (section, traced) in enumerate(zip(shown, borders, strict=True)):
+            key = f"{index:03d}"
+            thumb = _tiles(written, section, key, mode, cost)
+            look = _jpeg(_look(thumb, channels, mode), VIEWER_ZIP.thumb_quality)
+            written.put(f"sections/{key}/thumb.jpg", look)
+            if traced.data is not None:
+                written.put(f"sections/{key}/borders.json", traced.data)
+        written.put("run.json", _compact(run))
+    return written.jpegs - len(shown)
+
+
+def _tiles(
+    written: _Zip, section: Shown, key: str, mode: ImageMode, cost: executor.Cost
+) -> np.ndarray:
+    """Write *section*'s tiles: its blocks a few at a time on the machine's cores, then the
+    levels above from the whole image at the coarsest level a block makes; its image at the
+    thumbnail's level."""
+    thumb_level, top = section.thumb_level(), section.block_levels
+    keep = min(top, thumb_level)
+    quality = VIEWER_ZIP.tile_quality
+
+    def encode(level: int, tiles: list[Tile]) -> Entries:
+        found: Entries = []
+        for col, row, planes in tiles:
+            stem = f"sections/{key}/tiles/{level}/{col}_{row}"
+            if mode == "rgb":
+                found.append((f"{stem}.jpg", _jpeg(as_bytes(planes), quality)))
+            else:
+                found += [
+                    (f"{stem}_{c}.jpg", _jpeg(as_bytes(planes[c : c + 1]), quality))
+                    for c in range(len(planes))
+                ]
+        return found
+
+    width, height = section.level_size(keep)
+    whole = np.zeros((0, height, width), dtype=np.uint8)
+    span = VIEWER_ZIP.tile_px << top
+    columns, rows = _ceil(section.size[0], span), _ceil(section.size[1], span)
+    blocks = [(bx, by) for by in range(rows) for bx in range(columns)]
+    batch = min(VIEWER_ZIP.max_workers, executor.workers_for(len(blocks), cost))
+    for start in range(0, len(blocks), batch):
+        made = executor.parallel_map(
+            lambda at: section.block(at, keep, encode), blocks[start : start + batch], cost=cost
+        )
+        for entries, x0, y0, part in made:
+            for name, data in entries:
+                written.put(name, data)
+            if len(whole) == 0:
+                whole = np.zeros((len(part), height, width), dtype=np.uint8)
+            whole[:, y0 : y0 + part.shape[1], x0 : x0 + part.shape[2]] = part
+    section.release()
+    thumb = whole
+    planes = whole.astype(np.float32)
+    for level in range(keep + 1, section.levels):
+        planes = halve(planes)
+        if level > top:
+            cols, rows = section.tiles(level)
+            cut = section.cut(level, planes, (0, 0), range(cols), range(rows))
+            for name, data in encode(level, cut):
+                written.put(name, data)
+        if level == thumb_level:
+            thumb = as_bytes(planes)
+    return thumb
+
+
+def _entry(section: Shown, key: str, borders: Borders, mode: ImageMode) -> dict[str, object]:
+    """The section's entry of ``run.json``."""
+    record = section.record
+    um, _given = section.workspace.calibration(record.id)
+    position = float(record.position_mm)
+    entry: dict[str, object] = {
+        "key": key,
+        "id": record.id,
+        "file": Path(section.path).name,
+        "size": list(section.size),
+        "levels": section.levels,
+        "um_per_px": None if um is None else float(um),
+        "position_mm": position if math.isfinite(position) else None,
+        "pitch_deg": float(record.pitch_deg),
+        "yaw_deg": float(record.yaw_deg),
+        "rotation_deg": int(record.rotation_deg),
+        "flip": bool(record.flip),
+        "stage": borders.stage,
+        "layers": borders.layers,
+        "damage": record.damage_note,
+    }
+    if mode == "channels":
+        entry["channel_limits"] = [[round(lo, 2), round(hi, 2)] for lo, hi in section.limits]
+    return entry
+
+
+def _channels(shown: list[Shown], mode: ImageMode) -> list[Channel]:
+    """Each channel's name, colour and limits (the sections' medians) in mode ``channels``."""
+    if mode == "rgb":
+        return []
+    out: list[Channel] = []
+    for index, (name, _word, colour) in enumerate(channel_colors(list(shown[0].names))):
+        held = [item.limits[index] for item in shown if index < len(item.limits)]
+        low = float(np.median([lo for lo, _hi in held])) if held else 0.0
+        high = float(np.median([hi for _lo, hi in held])) if held else 255.0
+        out.append(Channel(name, colour, (round(low, 2), round(high, 2))))
+    return out
+
+
+def _look(planes: np.ndarray, channels: list[Channel], mode: ImageMode) -> np.ndarray:
+    """The thumbnail: *planes* at the thumbnail's long edge, in the default look."""
+    _count, height, width = planes.shape
+    scale = VIEWER_ZIP.thumb_long_edge_px / float(max(width, height))
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    method = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+    small = np.stack([_resized(plane, size, method) for plane in planes])
+    if mode == "rgb":
+        return as_bytes(small)
+    total = np.zeros((3, size[1], size[0]), dtype=np.float32)
+    for plane, channel in zip(small, channels, strict=False):
+        low, high = channel.limits
+        stretched = np.clip((plane - low) / max(high - low, 1e-6), 0.0, 1.0)
+        total += stretched[None] * np.asarray(channel.color, dtype=np.float32)[:, None, None]
+    return as_bytes(total)

@@ -14,16 +14,16 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 import numpy as np
 from PIL import Image
 
-from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.look import (
     snapshot,
 )
-from langslice.core.pictures.options import Look
+from langslice.core.pictures.picture import encode_jpeg
+from langslice.core.pictures.requests import section_look
 from langslice.core.pictures.tiles import SectionTiles, TileBox
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.record_store import RecordStore
@@ -47,8 +47,11 @@ from langslice.gui.pictures.tiles import (
     tiled_section,
 )
 from langslice.job.folder.layout import JOB_FILE
-from langslice.job.folder.opening import NoJob
-from langslice.verbs.jobs import open_folder
+from langslice.job.folder.opening import NoJobError
+from langslice.verbs.handle import open_folder
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +158,7 @@ class JobRenderer:
         stack: Callable[[], Stack | None],
         executor: Executor,
         *,
-        atlas_loader: Callable[[str], object] | None = None,
+        atlas_loader: Callable[[str], BrainAtlas] | None = None,
     ) -> None:
         self.folder = folder
         self._stack = stack
@@ -174,7 +177,7 @@ class JobRenderer:
         self._tiling = threading.Lock()
         self._outlines: OrderedDict[tuple[str, str], dict[str, object]] = OrderedDict()
 
-    def opened_atlas(self) -> object | None:
+    def opened_atlas(self) -> BrainAtlas | None:
         """The job's atlas when the job has been read for drawing already; None before."""
         opened = self._opened
         return None if opened is None else opened.workspace.atlas
@@ -421,7 +424,7 @@ class RenderPool:
     def __init__(
         self,
         *,
-        atlas_loader: Callable[[str], object] | None = None,
+        atlas_loader: Callable[[str], BrainAtlas] | None = None,
         workers: int = WORKERS,
     ) -> None:
         self._executor = ThreadPoolExecutor(
@@ -457,18 +460,18 @@ class RenderPool:
 def _open_job(
     folder: Path,
     stamp: tuple[int, int] | None,
-    atlas_loader: Callable[[str], object] | None,
+    atlas_loader: Callable[[str], BrainAtlas] | None,
 ) -> _Opened:
     """Read *folder*'s job for drawing, opened read-only, with its atlas loaded and its slicing
     axis read, so an atlas that cannot be used is refused here; :class:`RenderError` when
     unreadable."""
     try:
         job = open_folder(folder, persist=False, atlas_loader=atlas_loader).job
-    except (NoJob, OSError, ValueError) as exc:
+    except (NoJobError, OSError, ValueError) as exc:
         raise RenderError(str(exc)) from exc
     spec, layout, workspace = job.spec, job.layout, job.workspace
     assert workspace is not None
-    store = RecordStore(root=layout.sections_dir, folder_of=layout.deformable_dir)
+    store = RecordStore(layout.deformable_dir)
     try:
         _ = workspace.position_range, workspace.axis_ends, workspace.brain_scale
     except Exception as exc:
@@ -484,10 +487,9 @@ def _drawn_tiles(opened: _Opened, state: Stack, section: SectionRecord) -> Secti
         layers = placed_layers(opened, state, section, BASE_EDGE_PX, channels)
     except RefusedError as refusal:
         raise RenderError(str(refusal)) from refusal
-    look = Look(mode="overlay", sections=(section.id,), images=channels, long_edge=BASE_EDGE_PX)
     fill = slide_ground(np.asarray(layers.section.convert("RGB")))
     return SectionTiles(
-        opened.workspace, section, layers, look.section_look(opened.workspace, section), fill
+        opened.workspace, section, layers, section_look(opened.workspace, section, channels), fill
     )
 
 
@@ -537,16 +539,12 @@ def _stamp(path: Path) -> tuple[int, int] | None:
 
 def _trim(workspace: Workspace) -> None:
     """Keep the workspace's per-section caches short, oldest out."""
-    for name in _oldest(workspace.source_cache, KEPT_SOURCES):
-        del workspace.source_cache[name]
     for name in _oldest(workspace.channel_cache, KEPT_SOURCES):
         del workspace.channel_cache[name]
     for plane in _oldest(workspace.image_cache, KEPT_PLANES):
         del workspace.image_cache[plane]
     for render in _oldest(workspace.render_cache, KEPT_RENDERS):
         del workspace.render_cache[render]
-    for render in _oldest(workspace.render_scale, KEPT_RENDERS):
-        del workspace.render_scale[render]
 
 
 def _oldest(cache: Mapping[_K, object], keep: int) -> list[_K]:

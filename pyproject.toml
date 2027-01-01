@@ -1,6 +1,6 @@
 [build-system]
 # setuptools 77 reads the SPDX license expression below (PEP 639).
-requires = ["setuptools>=77.0", "wheel"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -39,7 +39,7 @@ dependencies = [
     "opencv-python-headless",
     "scipy",
     # A script makes its own tissue masks: the worked examples in the job
-    # folder's card (langslice.verbs.library_reference) threshold with
+    # folder's card (langslice.verbs.reference_card) threshold with
     # skimage.filters.
     "scikit-image",
     # Sets numpy's and SciPy's OpenBLAS, already loaded, to one thread when LangSlice is imported
@@ -52,11 +52,11 @@ dependencies = [
     # reads them only through imagecodecs.
     "imagecodecs",
     # ImageJ ROI sets (.zip) of a section's atlas regions, the Fiji export
-    # (langslice.job.exports.fiji).
+    # (langslice.job.exports.outlines).
     "roifile",
     # Windowed and pyramid-level TIFF reads (langslice.core.sections.native) go through
-    # tifffile's zarr store; a deformation record's arrays are an OME-Zarr
-    # store (langslice.core.stack.ome_warp).
+    # tifffile's zarr store; an older deformation record's arrays are an OME-Zarr
+    # store (langslice.core.stack.legacy).
     "zarr>=3",
     "itk-elastix",
     # The deformable engine (langslice.engines.fireants): FireantsSyNRegistration fits
@@ -71,10 +71,11 @@ dependencies = [
     "torch>=2.3",
     "SimpleITK>=2.2.1",
     "fireants==1.5.0",
-    # The job folder's cross-process write lock (langslice.job.folder.lock).
+    # Cross-process locks: the CPU and GPU slots (langslice.runtime.slots), the
+    # project file, the call log, slide conversion and the atlas cache.
     "filelock>=3.12",
-    # The machine monitor (langslice.runtime.monitor): processors, memory,
-    # disks and processes.
+    # The machine's memory and each fit's peak memory (langslice.runtime.machine,
+    # langslice.runtime.executor).
     "psutil>=6",
     # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",
@@ -93,10 +94,12 @@ dependencies = [
     # Olympus VSI (bioio-bioformats, GPL-2, through bffile and scyjava, which
     # download a Java runtime and the Bio-Formats libraries on first use);
     # tiffslide for Aperio SVS and Hamamatsu NDPI (3.0.1, the last release on
-    # Python 3.11, with tifffile under 2026.5.2 and zarr under 3.2).
+    # Python 3.11, with tifffile under 2026.5.2 and zarr under 3.2). nd2
+    # memory-maps an uncompressed ND2, so a window is sliced from its frame.
     "bioio>=3",
     "bioio-czi",
     "bioio-nd2",
+    "nd2>=0.10",
     "bioio-lif",
     "bioio-ome-tiff",
     "bioio-ome-zarr",
@@ -180,6 +183,13 @@ source_modules = [
 forbidden_modules = ["mcp"]
 
 [[tool.importlinter.contracts]]
+id = "engines-save-through-the-job"
+name = "engines save nothing themselves: a fit's result is written by the job"
+type = "forbidden"
+source_modules = ["langslice.engines"]
+forbidden_modules = ["langslice.job.job", "langslice.job.stack_files"]
+
+[[tool.importlinter.contracts]]
 id = "labels-are-the-windows"
 name = "the window's tool labels are read by the window alone"
 type = "forbidden"
@@ -202,14 +212,56 @@ line-length = 100
 include = ["src/langslice/**/*.py", "tests/**/*.py"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "BLE001", "ERA001", "SLF001", "T201", "PLW0603", "RUF100"]
+preview = true
+select = [
+    "E", "F", "I", "B", "UP", "ANN", "PL", "TRY", "PTH", "RUF", "S", "FBT", "C90", "N", "FURB",
+    "ARG", "SIM", "PERF", "RET", "A", "ISC", "C4", "PYI", "BLE", "ERA", "SLF", "T20", "PGH", "PIE",
+    "FIX", "TD", "DTZ", "G", "LOG", "FLY", "NPY", "PT", "D101", "D102", "D103",
+]
+ignore = [
+    "PLR2004", "TRY003", "PLC0415", "PLR6301", "E501", "PLR0904", "PLW1514", "S404", "PLR6201",
+    "PLC1901", "PT018", "RUF067",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.pylint]
+max-args = 11
+max-positional-args = 5
+max-branches = 14
+max-returns = 8
+max-statements = 60
+max-locals = 20
+allow-dunder-method-names = ["__array__"]
+
+[tool.ruff.lint.flake8-pytest-style]
+raises-require-match-for = ["langslice.core.refusal.RefusedError"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/langslice/cli/**/*.py" = ["T201"]
+"tests/**/*.py" = [
+    "S101", "ARG001", "ARG002", "PLR0913", "PLR0917", "S603", "S607", "ANN401", "FBT", "PLR0914",
+    "PLR0915", "RUF043", "RUF069", "PLC2701", "N802", "UP052", "S301", "S314", "S403", "S405",
+]
+"src/langslice/{cli,runtime}/**/*.py" = ["S603", "S607", "T201"]
+"src/langslice/runtime/executor.py" = ["S403"]
+"src/langslice/gui/**/*.py" = [
+    "A", "ANN", "C90", "FBT", "FURB", "N", "PERF", "PTH", "S", "SIM", "TRY", "PLR0911", "PLR0917",
+    "PLW0717", "RUF001", "RUF005", "RUF031",
+]
+"tests/gui/**/*.py" = ["ISC", "RUF059"]
+"!src/langslice/{__init__.py,verbs/handle.py,job/{atlas,picture,pictures,registration,section,writes}.py}" = [
+    "D1",
+]
 
 [tool.basedpyright]
 include = ["src/langslice"]
 exclude = ["**/__pycache__"]
 extraPaths = ["src"]
 pythonVersion = "3.11"
-typeCheckingMode = "standard"
+typeCheckingMode = "strict"
+reportMissingTypeStubs = false
+reportUnknownMemberType = false
+executionEnvironments = [
+    { root = "src/langslice/gui", extraPaths = ["src"], reportUnknownArgumentType = false, reportUnknownLambdaType = false, reportUnknownVariableType = false },
+]

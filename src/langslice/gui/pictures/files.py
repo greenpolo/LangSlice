@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.pictures.jpeg import encode_jpeg
+from langslice.core.pictures.picture import encode_jpeg
 from langslice.core.sections.reading import read_working_image
 
 READERS = 3

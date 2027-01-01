@@ -1,0 +1,114 @@
+"""Atlas region outlines on a plane (cv2 contours) and an atlas picture's pixel scale."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from langslice.core.atlas.atlas import BrainAtlas
+from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
+from langslice.core.space import Plane
+
+HIGHLIGHT_WIDTH = 2.0
+
+
+def atlas_um_per_px(atlas: BrainAtlas) -> float:
+    """Micrometres per pixel of an atlas render at native resolution."""
+    return float(max(atlas.resolution))
+
+
+def is_dark_background(image: Image.Image) -> bool:
+    """True for fluorescence-style canvases, False for light brightfield; line and text colors
+    flip on this."""
+    return float(np.median(np.asarray(image.convert("L"), dtype=np.uint8))) < 110.0
+
+
+def _smooth_closed(points: np.ndarray, window: int) -> np.ndarray:
+    """Circular moving average over a closed polygon's vertices."""
+    count = len(points)
+    if window < 3 or count < 2 * window:
+        return points
+    half = window // 2
+    kernel = np.ones(2 * half + 1) / float(2 * half + 1)
+    extended = np.concatenate([points[-half:], points, points[:half]])
+    return np.stack(
+        [np.convolve(extended[:, axis], kernel, mode="valid") for axis in (0, 1)],
+        axis=1,
+    )
+
+
+def _on_pixel_edges(contour: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """*contour* moved half a pixel outward, onto the edges it shares with its neighbours."""
+    points = contour.astype(np.float64)
+    if len(points) < 3:
+        return points
+    tangent = np.roll(points, -1, axis=0) - np.roll(points, 1, axis=0)
+    normal = np.stack([tangent[:, 1], -tangent[:, 0]], axis=1)
+    length = np.hypot(normal[:, 0], normal[:, 1])
+    normal = np.divide(
+        normal, length[:, None], out=np.zeros_like(normal), where=length[:, None] > 0
+    )
+    rows, cols = mask.shape
+    probe = np.rint(points + normal).astype(np.int64)
+    inside = mask[np.clip(probe[:, 1], 0, rows - 1), np.clip(probe[:, 0], 0, cols - 1)] > 0
+    outward = 1.0 if inside.mean() <= 0.5 else -1.0
+    return points + 0.5 * outward * normal
+
+
+def region_contours(
+    labels: np.ndarray,
+    *,
+    smooth_window: int = 9,
+    min_area_px: float = 24.0,
+) -> dict[int, list[np.ndarray]]:
+    """Smoothed outlines per region id, as float ``(N, 2)`` x/y polygons, hole
+    boundaries included.
+
+    Region id 0 is background and never traced. Components smaller than
+    *min_area_px* are dropped.
+    """
+    ids = np.union1d(np.array([0], dtype=labels.dtype), np.unique(labels))
+    compact = np.searchsorted(ids, labels).astype(np.int32)
+    out: dict[int, list[np.ndarray]] = {}
+    for index, box in enumerate(_boxes(compact)):
+        uid = int(ids[index + 1])
+        if box is None or uid == 0:
+            continue
+        rows, cols = box
+        sub = np.pad((labels[rows, cols] == uid).astype(np.uint8), 1)
+        contours, _ = cv2.findContours(sub, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+        offset = np.array([cols.start - 1, rows.start - 1], dtype=np.float64)
+        polys = [
+            _smooth_closed(_on_pixel_edges(contour.reshape(-1, 2), sub) + offset, smooth_window)
+            for contour in contours
+            if cv2.contourArea(contour) >= min_area_px
+        ]
+        if polys:
+            out[uid] = polys
+    return out
+
+
+def _boxes(compact: np.ndarray) -> list[tuple[slice, slice] | None]:
+    """Each label's bounding box as row and column slices, None for a missing label."""
+    from scipy import ndimage
+
+    untyped: Any = ndimage
+    return untyped.find_objects(compact)
+
+
+def region_outlines(
+    atlas: BrainAtlas,
+    position_mm: float,
+    *,
+    depth: int,
+    plane: Plane = "coronal",
+    pitch_deg: float = 0.0,
+    yaw_deg: float = 0.0,
+) -> list[np.ndarray]:
+    """Polylines of every region at ontology *depth*, in atlas-native pixels."""
+    labels = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
+    contours = region_contours(atlas.ontology.at_depth(labels, depth))
+    return [poly for _uid, polys in sorted(contours.items()) for poly in polys]

@@ -23,7 +23,7 @@ from langslice.gui.pictures.render import RenderPool
 from langslice.gui.pictures.tiles import TILE_PX, NoTile, tile_box
 from langslice.gui.server import GuiServer
 from langslice.gui.watch.jobs import JobList
-from langslice.job.exports.exporter import Progress, Written
+from langslice.job.exports.placed import Progress, Written
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, jobs_on, write_sections
 
@@ -172,12 +172,12 @@ def test_a_running_export_says_how_many_sections_it_has_written(tmp_path: Path) 
     halfway = threading.Event()
     finish = threading.Event()
 
-    def run(_folder: Path, _kind: str, _landmarks: int, progress: Progress) -> Written:
+    def run(_folder: Path, _kind: str, progress: Progress) -> Written:
         progress(1, 3)
         halfway.set()
         finish.wait(5)
         progress(3, 3)
-        return Written(path=str(tmp_path), sections=["a", "b", "c"])
+        return Written(path=tmp_path, sections=["a", "b", "c"])
 
     exports = Exports(run)
     exports.start(tmp_path, "fiji")
@@ -196,7 +196,7 @@ def test_a_running_export_says_how_many_sections_it_has_written(tmp_path: Path) 
 def test_an_export_that_breaks_unexpectedly_ends_as_failed(tmp_path: Path) -> None:
     """An error no exporter is known to raise still ends the export, so the next can start."""
 
-    def run(_folder: Path, _kind: str, _landmarks: int, _progress: Progress) -> Written:
+    def run(_folder: Path, _kind: str, _progress: Progress) -> Written:
         raise AttributeError("a bug")
 
     exports = Exports(run)

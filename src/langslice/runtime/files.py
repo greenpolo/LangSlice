@@ -10,19 +10,23 @@ import shutil
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+import uuid
+from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path
-from typing import IO, Any, TypeVar
+from typing import IO, Any, Literal, TypeAlias, TypeVar
 
 Result = TypeVar("Result")
 
 RETRY_S = 1.0
 RETRY_POLL_S = 0.02
+FILE_PERMISSIONS = 0o644
+
+Json: TypeAlias = bool | int | float | str | Sequence["Json"] | Mapping[str, "Json"] | None
 
 
 def retried(operation: Callable[[], Result]) -> Result:
-    """Run *operation* (no arguments), again after a ``PermissionError`` for up to
-    :data:`RETRY_S`."""
+    """Run *operation*, again after a ``PermissionError`` (another process holds the file) for
+    up to :data:`RETRY_S`."""
     deadline = time.monotonic() + RETRY_S
     while True:
         try:
@@ -40,88 +44,58 @@ def replace_file(source: str | os.PathLike[str], target: str | os.PathLike[str])
 
 @contextlib.contextmanager
 def atomic_file(
-    path: str | os.PathLike[str], mode: str = "wb", *, permissions: int = 0o644
-) -> Iterator[IO[Any]]:
-    """Write *path* through a uniquely named temporary file and a rename.
-
-    Two writers never share a temporary and a reader never sees half a file. The file is replaced
-    when the block ends without an error and removed when it ends with one. *mode* is ``"wb"`` or
-    ``"w"`` (UTF-8, LF); the folder is made when missing. Yields the open temporary file.
-    """
-    directory = os.path.dirname(os.path.abspath(path))
-    os.makedirs(directory, exist_ok=True)
+    path: str | os.PathLike[str], mode: Literal["wb", "w"] = "wb"
+) -> Generator[IO[Any], None, None]:
+    """Write *path* through a temporary file of its own and a rename, so a reader never sees half
+    a file; the file is left as it was when the block raises. ``"w"`` writes UTF-8 with LF."""
+    directory = Path(path).absolute().parent
+    directory.mkdir(parents=True, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(dir=directory, suffix=".tmp")
     try:
-        if "b" in mode:
-            handle = os.fdopen(fd, mode)
-        else:
-            handle = os.fdopen(fd, mode, encoding="utf-8", newline="\n")
-        with handle:
+        encoding, newline = (None, None) if mode == "wb" else ("utf-8", "\n")
+        with os.fdopen(fd, mode, encoding=encoding, newline=newline) as handle:
             yield handle
-        os.chmod(tmp_path, permissions)
+        Path(tmp_path).chmod(FILE_PERMISSIONS)
         replace_file(tmp_path, path)
     except BaseException:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
+        Path(tmp_path).unlink(missing_ok=True)
         raise
 
 
-def write_json_atomic(
-    path: str | os.PathLike[str],
-    data: Any,
-    *,
-    indent: int | None = 2,
-    allow_nan: bool = True,
-    permissions: int = 0o644,
-) -> None:
-    """Write *data* as JSON to *path* (:func:`atomic_file`); ``allow_nan=False`` refuses NaN.
-
-    Compact JSON is encoded whole with ``json.dumps``, which runs the C encoder (``json.dump``
-    streams through the pure-Python one, several times slower on a large document).
-    """
-    with atomic_file(path, "w", permissions=permissions) as handle:
+def write_json_atomic(path: str | os.PathLike[str], data: Json, *, indent: int | None = 2) -> None:
+    """Write *data* as JSON to *path* (:func:`atomic_file`); compact when *indent* is None,
+    encoded whole by the C encoder."""
+    with atomic_file(path, "w") as handle:
         if indent is None:
-            handle.write(json.dumps(data, separators=(",", ":"), allow_nan=allow_nan))
+            handle.write(json.dumps(data, separators=(",", ":")))
         else:
-            json.dump(data, handle, indent=indent, allow_nan=allow_nan)
+            json.dump(data, handle, indent=indent)
 
 
 def remove_tree(path: str | os.PathLike[str]) -> None:
     """Delete the folder *path* and everything in it, retrying files another process holds."""
-    shutil.rmtree(path, onerror=_remove_again)
 
+    def again(function: Callable[[str], object], name: str, error: BaseException) -> None:
+        if not isinstance(error, PermissionError):
+            raise error
+        target = Path(name)
+        if not target.is_symlink():
+            target.chmod(target.stat().st_mode | stat.S_IWRITE)
+        retried(functools.partial(function, name))
 
-def _remove_again(
-    function: Callable[[str], object],
-    path: str,
-    error: tuple[type[BaseException], BaseException, object],
-) -> None:
-    """Make *path* writable and call *function* on it again."""
-    if not isinstance(error[1], PermissionError):
-        raise error[1]
-    target = Path(path)
-    if not target.is_symlink():
-        target.chmod(target.stat().st_mode | stat.S_IWRITE)
-    retried(functools.partial(function, path))
+    shutil.rmtree(path, onerror=lambda function, name, info: again(function, name, info[1]))
 
 
 @contextlib.contextmanager
-def scratch_folder(prefix: str, folder: str | os.PathLike[str] | None = None) -> Iterator[Path]:
-    """A new empty folder in *folder* (the system's temporary folder by default), removed with
-    what it holds when the block ends. Unlike ``tempfile.TemporaryDirectory`` it is made with
-    the permissions its parent passes on: on Windows ``mkdtemp``'s owner-only access list
-    shuts out a process the agent's sandbox runs with a restricted token, and an engine
-    writing there fails with "Access is denied"."""
-    import uuid
-
+def scratch_folder(
+    prefix: str, folder: str | os.PathLike[str] | None = None
+) -> Generator[Path, None, None]:
+    """A new empty folder in *folder* (the system's temporary folder by default), removed when
+    the block ends. Unlike ``mkdtemp`` it takes its parent's permissions, which a Windows sandbox
+    with a restricted token needs to write there."""
     parent = Path(tempfile.gettempdir() if folder is None else folder)
-    while True:
-        made = parent / f"{prefix}{uuid.uuid4().hex[:12]}"
-        try:
-            made.mkdir(parents=True)
-            break
-        except FileExistsError:
-            continue
+    made = parent / f"{prefix}{uuid.uuid4().hex[:12]}"
+    made.mkdir(parents=True)
     try:
         yield made
     finally:

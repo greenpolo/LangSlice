@@ -1,187 +1,171 @@
-"""Opening pages and reply blocks within the MCP reply budget."""
+"""The MCP door's replies within the host's reply budget: a tool's answer and pictures, and the
+opening pages."""
 
 from __future__ import annotations
 
 import base64
+import io
 import json
 import logging
-from io import BytesIO
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
 
 from mcp.types import ContentBlock, ImageContent, TextContent
 from PIL import Image
+from pydantic import JsonValue
 
 from langslice.core.pictures.frame import resized_recipe
-from langslice.core.pictures.jpeg import JPEG_QUALITY, encode_jpeg
-from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-from langslice.core.pictures.opening import (
-    CLAUDE_IMAGE_LIMIT,
-    opening_items,
-)
-from langslice.core.pictures.picture import Picture, picture_of
+from langslice.core.pictures.opening import CLAUDE_IMAGE_LIMIT, opening_items
+from langslice.core.pictures.picture import JPEG_QUALITY, Picture, encode_jpeg
 from langslice.job.job import Job
-from langslice.job.views import view_number
-from langslice.verbs.call_log import save_reply
-from langslice.verbs.lean import lean_reply
-from langslice.verbs.reply import (
-    REPLY_BYTES,
-    Item,
-    fit_reply,
-    paged,
-    shrunk_note,
-    strip_bytes,
-)
-
-if TYPE_CHECKING:
-    from langslice.mcp.server import Session
+from langslice.verbs.handle import JobHandle
 
 logger = logging.getLogger(__name__)
 
+REPLY_BYTES = 680_000
+TEXT_ROOM = 8_000
+SHRINK_PER_ROUND = 0.8
+"""Each round past the budget, every picture shrinks to this share of its size together."""
+MIN_EDGE_PX = 32
+"""A picture whose long edge is this or less is not shrunk."""
 
-def image_block(image: Image.Image | bytes) -> ImageContent:
-    """One core picture (or its JPEG bytes) as an MCP image block (the doors' JPEG encoding)."""
-    data = image if isinstance(image, bytes) else encode_jpeg(image)
-    return ImageContent(
-        type="image",
-        data=base64.b64encode(data).decode("ascii"),
-        mimeType="image/jpeg",
-    )
+Item = str | bytes
 
 
-def blocks_of(items: list[Item]) -> list[ContentBlock]:
-    """Texts and JPEG bytes (``reply.Item``) as MCP blocks."""
+def blocks_of(items: Sequence[Item]) -> list[ContentBlock]:
+    """Texts and JPEG bytes as MCP blocks."""
     return [
-        TextContent(type="text", text=item) if isinstance(item, str) else image_block(item)
+        TextContent(type="text", text=item)
+        if isinstance(item, str)
+        else ImageContent(
+            type="image", data=base64.b64encode(item).decode("ascii"), mimeType="image/jpeg"
+        )
         for item in items
     ]
 
 
+def reply_bytes(items: Sequence[Item]) -> int:
+    """*items* serialized as the MCP content blocks they become."""
+    blocks = [block.model_dump(exclude_none=True) for block in blocks_of(items)]
+    return len(json.dumps(blocks).encode())
+
+
+def _decoded(data: bytes) -> Image.Image:
+    with Image.open(io.BytesIO(data)) as opened:
+        return opened.convert("RGB")
+
+
+def _edge(items: Sequence[Item]) -> int:
+    return max((max(_decoded(item).size) for item in items if isinstance(item, bytes)), default=0)
+
+
+def fit_reply(
+    items: Sequence[Item], budget: int = REPLY_BYTES
+) -> tuple[list[Item], tuple[int, int] | None]:
+    """*items* within *budget* bytes: as they are when they fit, else every picture shrunk
+    together until they do, with ``(largest long edge before, after)``. ``ValueError`` when the
+    texts alone pass the budget."""
+    out = list(items)
+    if reply_bytes(out) <= budget:
+        return out, None
+    before = _edge(out)
+    while reply_bytes(out) > budget:
+        shrinking = [
+            (index, picture)
+            for index, item in enumerate(out)
+            if isinstance(item, bytes) and max((picture := _decoded(item)).size) > MIN_EDGE_PX
+        ]
+        if not shrinking:
+            raise ValueError("The reply's texts alone exceed the host's reply budget")
+        for index, picture in shrinking:
+            size = (picture.width * SHRINK_PER_ROUND, picture.height * SHRINK_PER_ROUND)
+            picture.thumbnail((max(1, int(size[0])), max(1, int(size[1]))))
+            out[index] = encode_jpeg(picture)
+    return out, (before, _edge(out))
+
+
+def paged(items: Sequence[Item], budget: int = REPLY_BYTES) -> list[list[Item]]:
+    """*items* on pages of at most *budget* bytes. A picture and the texts before it stay on one
+    page; a group past the budget alone is shrunk (:func:`fit_reply`)."""
+    pages: list[list[Item]] = []
+    page: list[Item] = []
+    pending: list[Item] = []
+    for item in items:
+        pending.append(item)
+        if isinstance(item, str):
+            continue
+        group, _shrunk = fit_reply(pending, budget)
+        if page and reply_bytes(page + group) > budget:
+            pages.append(page)
+            page = []
+        page.extend(group)
+        pending = []
+    if page or pending:
+        pages.append(page + pending)
+    return pages
+
+
 def result_blocks(
-    result: Any, *, job: Job | None = None, tool: str | None = None, quality: int = JPEG_QUALITY
+    job: Job, body: dict[str, JsonValue], pictures: Sequence[Picture] = (), *, quality: int
 ) -> list[ContentBlock]:
-    """A toolbox result as MCP content: its lean JSON, then its media in order.
-
-    With a *job* and a *tool* the sections go by their short names and the full result is saved in
-    the job's ``logs/replies``, not pointed to from the reply, so a fit's numbers do not stand in
-    for its picture. Pictures (PIL images or :class:`~langslice.core.pictures.picture.Picture`)
-    and texts under ``TOOL_MEDIA_PARTS_KEY`` become image blocks (the doors' JPEG encoding) and
-    text blocks; ``images_attached`` counts both. The reply stays within the host's budget
-    (:func:`langslice.verbs.reply.fit_reply`): past it every picture is shrunk together and a last
-    text says how to get full-size ones.
-    """
-    media: list[Any] = []
-    if isinstance(result, dict):
-        body = dict(result)
-        listed = body.pop(TOOL_MEDIA_PARTS_KEY, None)
-        if isinstance(listed, list):
-            for item in listed:
-                held = item if isinstance(item, str) else picture_of(item)
-                if held is not None:
-                    media.append(held if isinstance(held, str) else held.image)
-            body["images_attached"] = len(media)
-        elif listed is not None:
-            body[TOOL_MEDIA_PARTS_KEY] = listed
-    else:
-        body = result
-    if job is not None and tool is not None and isinstance(body, dict):
-        save_reply(job.layout, tool, json.dumps(body, default=str, indent=1))
-        body = lean_reply(body, tool=tool, names=job.state.short_names())
-    else:
-        body = lean_reply(body)
+    """A tool's answer as MCP content: *body* as JSON, then the *pictures* (saved, numbered in
+    ``body["pictures"]``), within the host's budget. Past it every picture is shrunk together,
+    saved again as the host got it and renumbered, and a last text says so."""
     items: list[Item] = [json.dumps(body, default=str)]
-    items += [
-        item if isinstance(item, str) else encode_jpeg(item, quality=quality)
-        for item in media
-        if not isinstance(item, str) or item
-    ]
+    items += [encode_jpeg(picture.image, quality=quality) for picture in pictures]
     fitted, shrunk = fit_reply(items)
-    if shrunk is not None:
-        if job is not None and isinstance(body, dict):
-            _save_shrunk(job, body, items, fitted)
-            fitted[0] = json.dumps(body, default=str)
-        fitted.append(shrunk_note(sum(isinstance(item, bytes) for item in fitted), shrunk))
-    return blocks_of(fitted)
-
-
-def _save_shrunk(job: Job, body: dict[str, Any], items: list[Item], fitted: list[Item]) -> None:
-    """Save each picture of *body* as the shrunk bytes the host gets (*fitted*, from *items*) and
-    point *body*'s picture numbers, its rows' included, at the saved copies."""
-    refs = body.get("pictures") or []
-    indexes = [i for i, item in enumerate(fitted) if isinstance(item, bytes)]
-    replacements: dict[int, int] = {}
-    for ref, index in zip(refs, indexes, strict=False):
-        old = job.views.lookup(ref["id"])
-        if old is None:
-            raise ValueError(f"Returned picture {ref['id']} is not saved")
-        original, delivered = items[index], fitted[index]
-        assert isinstance(original, bytes) and isinstance(delivered, bytes)
-        with (
-            Image.open(BytesIO(original)) as source,
-            Image.open(BytesIO(delivered)) as target,
-        ):
-            recipe = resized_recipe(old.recipe, source.size, target.size)
-        held = Picture.from_jpeg(
-            delivered,
+    if shrunk is None:
+        return blocks_of(fitted)
+    numbers: list[JsonValue] = []
+    for picture, delivered in zip(pictures, fitted[1:], strict=True):
+        old = None if picture.number is None else job.views.lookup(picture.number)
+        if old is None or not isinstance(delivered, bytes):
+            numbers.append({"id": picture.number})
+            continue
+        held = _decoded(delivered)
+        recipe = resized_recipe(old.recipe, picture.image.size, held.size)
+        noted: dict[str, JsonValue] = {"transport_source_picture": old.seq}
+        again = Picture(
+            held,
             sections=old.sections,
             mode=old.mode,
             recipe=recipe,
             caption=old.caption or "",
-            noted={"transport_source_picture": old.seq},
         )
-        names = job.views.save(
-            tool=old.tool,
-            pictures=[held],
-            arguments={"transport_source_picture": old.seq},
-        )
-        replacements[old.seq] = view_number(names[0])
-
-    def picture_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [{**entry, "id": replacements.get(entry["id"], entry["id"])} for entry in entries]
-
-    if refs:
-        body["pictures"] = picture_entries(refs)
-    if body.get("results"):
-        body["results"] = [
-            {**one, "pictures": picture_entries(one["pictures"])} if one.get("pictures") else one
-            for one in body["results"]
-        ]
+        saved = job.views.write(tool=old.tool, pictures=[again], arguments=noted)
+        numbers.append({"id": saved[0].number or old.seq})
+    body["pictures"] = numbers
+    fitted[0] = json.dumps(body, default=str)
+    count = len(pictures)
+    fitted.append(
+        f"The {count} picture{'s' if count != 1 else ''} above were shrunk together to fit "
+        f"the host's reply limit ({REPLY_BYTES // 1000} KB): the largest went from "
+        f"{shrunk[0]} to {shrunk[1]} px on its long edge. For full-size pictures, ask for "
+        "fewer sections per call or a smaller resolution."
+    )
+    return blocks_of(fitted)
 
 
-PAGE_BYTES = REPLY_BYTES
-
-
-def opening_pages(session: Session, quality: int = JPEG_QUALITY) -> list[list[ContentBlock]]:
-    """The opening strips at Claude's image size, paged under :data:`PAGE_BYTES`; a strip and its
-    text stay together."""
+def opening_pages(handle: JobHandle, quality: int = JPEG_QUALITY) -> list[list[ContentBlock]]:
+    """The opening strips at Claude's image size, paged under :data:`REPLY_BYTES`; a strip and
+    its text stay together."""
+    most = (REPLY_BYTES - TEXT_ROOM) * 3 // 4
     items = opening_items(
-        session.state,
-        session.ctx,
-        limit=CLAUDE_IMAGE_LIMIT,
-        max_bytes=strip_bytes(PAGE_BYTES),
+        handle.job.state, handle.workspace, limit=CLAUDE_IMAGE_LIMIT, max_bytes=most
     )
     encoded: list[Item] = [
         item if isinstance(item, str) else encode_jpeg(item, quality=quality) for item in items
     ]
-    return [blocks_of(page) for page in paged(encoded, PAGE_BYTES)]
+    return [blocks_of(page) for page in paged(encoded)]
 
 
-def save_page(session: Session, page: int, blocks: list[ContentBlock]) -> list[str]:
-    """Save the page's pictures in the job folder, as the bytes the host got; return their paths."""
-    from langslice.job.views import PICTURE_FILE, captured
-
-    pictures = [base64.b64decode(block.data) for block in blocks if isinstance(block, ImageContent)]
+def save_page(job: Job, page: int, blocks: Sequence[ContentBlock]) -> None:
+    """Save the page's pictures in the job folder, as the host got them."""
+    data = [base64.b64decode(block.data) for block in blocks if isinstance(block, ImageContent)]
     try:
-        with captured() as saved:
-            session.job.views.save(
-                tool="show_stack",
-                arguments={"page": page},
-                pictures=[Picture.from_jpeg(data) for data in pictures],
-            )
-        return [str(item.folder / PICTURE_FILE) for item in saved]
-    except Exception:
-        logger.warning(
-            "Could not queue the pictures of show_stack page %s",
-            page,
-            exc_info=True,
+        job.views.write(
+            tool="show_stack",
+            arguments={"page": page},
+            pictures=[Picture(_decoded(item)) for item in data],
         )
-        return []
+    except OSError:
+        logger.warning("Could not save the pictures of show_stack page %s", page, exc_info=True)

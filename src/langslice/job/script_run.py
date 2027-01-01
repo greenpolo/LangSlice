@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
 
+from langslice.job.folder.events import ScriptEnd, ScriptStart
 from langslice.job.folder.layout import JobLayout
 
 SOURCE_MAX = 32_000
@@ -45,7 +46,7 @@ class _ScriptRun:
     def log_ends(self) -> None:
         """Log ``script_end`` in every job folder this process logged its start in."""
         for layout in self.layouts.values():
-            layout.log_event("script_end", pid=os.getpid(), failed=self.failed)
+            layout.log(ScriptEnd(pid=os.getpid(), failed=self.failed))
 
 
 _RUN = _ScriptRun()
@@ -61,7 +62,7 @@ def running_script() -> Path | None:
         return None
     if getattr(sys.modules.get("__main__"), "__spec__", None) is not None:
         return None
-    path = Path(os.path.abspath(named))
+    path = Path(named).absolute()
     return path if path.is_file() else None
 
 
@@ -75,12 +76,13 @@ def log_script_start(layout: JobLayout) -> None:
         source = script.read_text(encoding="utf-8", errors="replace")
     except OSError:
         source = ""
-    layout.log_event(
-        "script_start",
-        script=str(script),
-        pid=os.getpid(),
-        source=source[:SOURCE_MAX],
-        cut=len(source) > SOURCE_MAX,
+    layout.log(
+        ScriptStart(
+            script=str(script),
+            pid=os.getpid(),
+            source=source[:SOURCE_MAX],
+            cut=len(source) > SOURCE_MAX,
+        )
     )
     if not _RUN.layouts:
         _RUN.previous = sys.excepthook

@@ -1,14 +1,11 @@
-"""Captions, fonts and the scale bar burned into the pictures the tools send.
-
-Tool images reach a model as bare attachments, so the text that binds a picture to its section
-rides in its pixels.
-"""
+"""Captions, fonts and the scale bar burned into pictures: a model gets a picture as a bare
+attachment, so what binds it to its section rides in its pixels."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -17,30 +14,24 @@ from PIL import Image, ImageDraw, ImageFont
 if TYPE_CHECKING:
     from langslice.core.pictures.frame import Frame
 
+Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
 ANGLES_LABEL = " pitch {:.1f} yaw {:.1f}"
+MEDIAN_ANGLES_LABEL = " at the median of the sections' cutting angles, pitch {:.1f} yaw {:.1f}"
+CAPTION_PX = 14
 
 
 def angles_label(angles: tuple[float, float], template: str = ANGLES_LABEL) -> str:
     """``(pitch, yaw)`` as a caption shows them; empty for the flat plane."""
-    pitch, yaw = angles
-    return template.format(pitch, yaw) if (pitch or yaw) else ""
-
-
-MEDIAN_ANGLES_LABEL = " at the median of the sections' cutting angles, pitch {:.1f} yaw {:.1f}"
+    return template.format(*angles) if (angles[0] or angles[1]) else ""
 
 
 def view_angles_label(angles: tuple[float, float], *, median: bool) -> str:
     """The angles of an atlas picture without a section; *median* says they are the median."""
-    if median:
-        return MEDIAN_ANGLES_LABEL.format(*angles)
-    return angles_label(angles)
-
-
-CAPTION_PX = 14
+    return MEDIAN_ANGLES_LABEL.format(*angles) if median else angles_label(angles)
 
 
 @cache
-def font(px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def font(px: int) -> Font:
     """PIL's default font at *px* pixels, kept."""
     try:
         return ImageFont.load_default(size=px)
@@ -48,39 +39,32 @@ def font(px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         return ImageFont.load_default()
 
 
-def caption_font() -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    """The font of the caption band, :data:`CAPTION_PX` pixels."""
+def caption_font() -> Font:
+    """The font of the caption band."""
     return font(CAPTION_PX)
 
 
 def caption(image: Image.Image, text: str, *, min_width: int = 0) -> Image.Image:
-    """A COPY of *image* with *text* burned into a dark strip below it.
-
-    Caption only what is SHOWN: an image a fit measures must never be captioned, since the strip
-    changes the pixels the fit reads. Text wider than the picture wraps (:func:`wrap_caption`).
-    *min_width* lays the strip out at least that wide: a narrow picture then sits at the top left of
-    a dark band of that width.
-    """
+    """A copy of *image* with *text* (wrapped to fit) in a dark band below it, at least
+    *min_width* wide. Never caption an image a fit measures: the band changes its pixels."""
     source = image.convert("RGB")
     width = max(source.width, int(min_width))
     face = caption_font()
     text = wrap_caption(text, face, width - 6)
-    probe = ImageDraw.Draw(source)
-    left, top, right, bottom = probe.textbbox((0, 0), text, font=face)
-    band = int(bottom - top + 6)
-    labelled = Image.new("RGB", (width, source.height + band), (0, 0, 0))
+    left, top, _right, bottom = ImageDraw.Draw(source).textbbox((0, 0), text, font=face)
+    labelled = Image.new("RGB", (width, source.height + int(bottom - top + 6)), (0, 0, 0))
     labelled.paste(source, (0, 0))
     draw = ImageDraw.Draw(labelled)
     draw.text((3 - left, source.height + 3 - top), text, fill=(255, 255, 255), font=face)
     return labelled
 
 
-def wrap_caption(text: str, font: Any, width: int) -> str:
-    """*text* with every line broken to fit *width* pixels in *font*; fitting lines stay."""
+def wrap_caption(text: str, face: Font, width: int) -> str:
+    """*text* with every line broken to fit *width* pixels in *face*; fitting lines stay."""
     width = max(int(width), 24)
 
     def fits(piece: str) -> bool:
-        return float(font.getlength(piece)) <= width
+        return float(face.getlength(piece)) <= width
 
     out: list[str] = []
     for raw in text.split("\n"):
@@ -99,7 +83,7 @@ def wrap_caption(text: str, font: Any, width: int) -> str:
             else:
                 line = candidate.lstrip() or None
             while line is not None and not fits(line):
-                cut = max(1, max((k for k in range(1, len(line) + 1) if fits(line[:k])), default=1))
+                cut = max((k for k in range(1, len(line) + 1) if fits(line[:k])), default=1)
                 out.append(line[:cut])
                 line = line[cut:] or None
         if line is not None and line.strip():
@@ -107,34 +91,10 @@ def wrap_caption(text: str, font: Any, width: int) -> str:
     return "\n".join(out)
 
 
-def scale_bar_px(um_per_px: float, mm: float = 1.0) -> int:
-    """Length in pixels of a *mm*-millimetre bar on a *um_per_px* canvas."""
-    return int(round(mm * 1000.0 / float(um_per_px)))
-
-
-@dataclass(frozen=True)
-class ScaleBar:
-    """Where a picture's scale bar is drawn (*bar*, *label* boxes) and what it measures."""
-
-    bar: tuple[int, int, int, int]
-    label: tuple[int, int, int, int]
-    length_um: float
-    color: tuple[int, int, int]
-    thickness: int
-
-    def paint(self, image: Image.Image, frame: Frame) -> None:
-        """The bar drawn on *image* in place, on *frame*'s content."""
-        x0, y0, x1, y1 = frame.bounds
-        pixels = np.asarray(image.convert("RGB"), dtype=np.uint8).copy()
-        window = np.ascontiguousarray(pixels[y0:y1, x0:x1])
-        draw_scale_bar(window, self)
-        pixels[y0:y1, x0:x1] = window
-        image.paste(Image.fromarray(pixels, mode="RGB"))
-
-
 @dataclass(frozen=True)
 class BarStyle:
-    """How the scale bar sits and looks: offsets, label gap and font scale, minimum length, inks."""
+    """The 1 mm scale bar: its offsets from the bottom left, the label's gap and font scale, the
+    shortest bar drawn and its inks on a dark and a light picture."""
 
     left_px: int = 12
     bottom_px: int = 14
@@ -149,40 +109,41 @@ class BarStyle:
 BAR_STYLE = BarStyle()
 
 
-def scale_bar(shape: tuple[int, ...], um_per_px: float, dark: bool) -> ScaleBar | None:
+@dataclass(frozen=True)
+class ScaleBar:
+    """Where a picture's 1 mm bar is drawn (``(x0, y0, x1, y1)``) and in what colour."""
+
+    bar: tuple[int, int, int, int]
+    color: tuple[int, int, int]
+
+    def paint(self, image: Image.Image, frame: Frame) -> None:
+        """The bar and its label drawn on *frame*'s content of *image*, in place."""
+        x0, y0, x1, y1 = frame.bounds
+        pixels = np.asarray(image.convert("RGB"), dtype=np.uint8).copy()
+        window = np.ascontiguousarray(pixels[y0:y1, x0:x1])
+        bx0, by0, bx1, by1 = self.bar
+        cv2.rectangle(window, (bx0, by0), (bx1 - 1, by1 - 1), self.color, -1)
+        cv2.putText(
+            window,
+            BAR_STYLE.text,
+            (bx0, by0 - BAR_STYLE.label_gap_px),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            BAR_STYLE.font_scale,
+            self.color,
+            1,
+            cv2.LINE_AA,
+        )
+        pixels[y0:y1, x0:x1] = window
+        image.paste(Image.fromarray(pixels, mode="RGB"))
+
+
+def scale_bar(shape: tuple[int, ...], um_per_px: float, *, dark: bool) -> ScaleBar | None:
     """The 1 mm bar on a picture of *shape* at *um_per_px*, or None when it does not fit."""
     height, width = int(shape[0]), int(shape[1])
-    length = scale_bar_px(um_per_px)
+    length = round(1000.0 / float(um_per_px))
     if length < BAR_STYLE.min_px or length > width:
         return None
     thickness = max(1, round(min(height, width) / 400))
     x0, y0 = BAR_STYLE.left_px, height - BAR_STYLE.bottom_px
-    (text_w, text_h), below = cv2.getTextSize(
-        BAR_STYLE.text, cv2.FONT_HERSHEY_SIMPLEX, BAR_STYLE.font_scale, 1
-    )
-    baseline = y0 - BAR_STYLE.label_gap_px
-    return ScaleBar(
-        bar=(x0, y0, x0 + length + 1, y0 + thickness + 1),
-        label=(x0, baseline - text_h, x0 + text_w, baseline + below + 1),
-        length_um=1000.0,
-        color=BAR_STYLE.dark_ink if dark else BAR_STYLE.light_ink,
-        thickness=thickness,
-    )
-
-
-def draw_scale_bar(canvas: np.ndarray, bar: ScaleBar | None) -> None:
-    """*bar* (:func:`scale_bar`) drawn on *canvas*, labelled. Thin, like a viewer's."""
-    if bar is None:
-        return
-    x0, y0, x1, y1 = bar.bar
-    cv2.rectangle(canvas, (x0, y0), (x1 - 1, y1 - 1), bar.color, -1)
-    cv2.putText(
-        canvas,
-        BAR_STYLE.text,
-        (x0, y0 - BAR_STYLE.label_gap_px),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        BAR_STYLE.font_scale,
-        bar.color,
-        1,
-        cv2.LINE_AA,
-    )
+    color = BAR_STYLE.dark_ink if dark else BAR_STYLE.light_ink
+    return ScaleBar((x0, y0, x0 + length + 1, y0 + thickness + 1), color)

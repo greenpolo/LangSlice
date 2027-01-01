@@ -5,9 +5,11 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
+from langslice.core.atlas.atlas import load_atlas
 from langslice.core.workspace import Workspace
+from langslice.job.converting import original_scene
 from langslice.job.folder.layout import (
     JOB_FILE,
     JobLayout,
@@ -18,10 +20,11 @@ from langslice.job.folder.layout import (
 from langslice.job.settings.spec import JobSpec
 from langslice.job.stack_files import holds_state
 
-SETTINGS = frozenset(JobSpec.model_fields)
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 
-class NoJob(LookupError):
+class NoJobError(LookupError):
     """The folder holds no job (and is no image folder with one beside it)."""
 
 
@@ -29,32 +32,29 @@ def context(
     spec: JobSpec,
     job_folder: str | os.PathLike[str],
     *,
-    atlas_loader: Callable[[str], Any] | None = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     emit: Callable[[str], None] | None = None,
 ) -> Workspace:
     """The workspace of *spec*'s images with its job folder *job_folder*."""
-    kwargs: dict[str, Any] = {}
-    if atlas_loader is not None:
-        kwargs["atlas_loader"] = atlas_loader
+    originals = {name: original_scene(path) for name, path in spec.images.items()}
     return Workspace(
         settings=spec.image_settings(),
-        image_folder=os.path.abspath(spec.image_folder),
+        image_folder=os.path.normpath(Path(spec.image_folder).absolute()),
         images=dict(spec.images),
+        originals={name: scene for name, scene in originals.items() if scene is not None},
         job_folder=str(Path(job_folder)),
         emit=emit,
-        **kwargs,
+        atlas_loader=atlas_loader or load_atlas,
     )
 
 
 def find(path: str | os.PathLike[str]) -> Path:
-    """The job folder *path* names: itself when it holds ``job.json``, else ``<path>/langslice``;
-    ``NoJob`` otherwise.
-    """
-    given = Path(os.path.abspath(os.path.expanduser(os.fspath(path))))
+    """The job folder *path* names (itself, or ``<path>/langslice``); ``NoJobError`` otherwise."""
+    given = Path(os.path.normpath(Path(path).expanduser().absolute()))
     for folder in (given, job_folder_for(given)):
         if (folder / JOB_FILE).is_file() and holds_state(folder):
             return folder
-    raise NoJob(
+    raise NoJobError(
         f"No LangSlice job in {given} (neither a job folder nor an image folder "
         "with one beside it). Create the job first: `langslice.create_job(IMAGE_FOLDER)` or "
         "`langslice project`; a job made with job_dir elsewhere is named by its own folder."
@@ -62,26 +62,23 @@ def find(path: str | os.PathLike[str]) -> Path:
 
 
 def read_spec(job_folder: Path) -> JobSpec:
-    """The job's spec as its ``job.json`` holds it, opened as a resume, its image folder resolved
-    from the job folder; ``NoJob``, with how to reattach the job, when the images are gone.
-    A setting an older LangSlice wrote that this one no longer has is left out.
-    """
+    """The job's spec from its ``job.json``, as a resume, settings this LangSlice no longer has
+    left out; ``NoJobError``, saying how to reattach the job, when its images are gone."""
     record = read_job_file(JobLayout(job_folder)) or {}
-    data = {key: value for key, value in dict(record.get("spec") or {}).items() if key in SETTINGS}
+    data = {k: v for k, v in dict(record.get("spec") or {}).items() if k in JobSpec.model_fields}
     if not data:
-        raise NoJob(f"{job_folder / 'job.json'} holds no job settings")
+        raise NoJobError(f"{job_folder / 'job.json'} holds no job settings")
     images = held_image_folder(job_folder, record)
     if images is None or not images.is_dir():
-        raise NoJob(
+        raise NoJobError(
             f"The images of the job in {job_folder} are not in {images} any more. If they "
             "moved, reattach the job from their new folder: "
             f"langslice.create_job(NEW_IMAGE_FOLDER, job_dir={str(job_folder)!r}) with the "
             "settings of its job.json (or move the job folder back beside them, as "
             "<images>/langslice)."
         )
-    data["image_folder"] = str(images)
     try:
-        spec = JobSpec.from_dict(data)
+        spec = JobSpec.from_dict({**data, "image_folder": str(images)})
     except ValueError as exc:
         raise ValueError(f"{job_folder / 'job.json'}: {exc}") from exc
     return spec.model_copy(update={"resume": True})

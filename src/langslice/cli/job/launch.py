@@ -1,64 +1,41 @@
-"""``langslice job FOLDER launch``: the launch prompt."""
+"""The launch prompt of a registering agent, with the agent's environment made."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from langslice.cli.job import environment
 from langslice.job import library_copy
 from langslice.job.folder.layout import JobLayout
+from langslice.job.folder.opening import find
+from langslice.mcp.server import Brains, open_folder
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
-from langslice.verbs.descriptions.door_text import (
-    BRAIN_NOTES,
-    BRAIN_STATUS,
-    BRAINS_ROLE,
-    MCP_SERVED,
-    ONE_ROLE,
-    PERSON_INSTRUCTIONS,
-    folder_slots,
-    opening_line,
-    review_lines,
-    scripting,
-    status_and_notes,
-    untouched,
-)
-from langslice.verbs.descriptions.statement import StatementFacts, statement
-from langslice.verbs.library_reference import write_engine_notes
-from langslice.verbs.tools import SERVED
+from langslice.verbs.events import MCP_TOOLS
+from langslice.verbs.handle import JobHandle
+from langslice.verbs.prompt import Brain, folder_slots, launch_text, scripting
+from langslice.verbs.reference_card import write_engine_notes
 
 if TYPE_CHECKING:
-    from langslice.mcp.server import Session
+    from langslice.core.atlas.atlas import BrainAtlas
 
 ROLE = "register"
+NUMBERED = re.compile(r"^(\d{6})_")
 
-_NUMBERED = re.compile(r"^(\d{6})_")
 
-
-def start_folder(session: Session) -> str:
+def start_folder(handle: JobHandle) -> str:
     """The folder a brain's ``start_job`` names: its image folder, or its job folder when the job
     sits elsewhere (``--job-dir``) or the image folder finds another job."""
-    from langslice.job.folder.opening import find
-
+    images = str(handle.workspace.image_folder)
     try:
-        if Path(find(str(session.ctx.image_folder))) == Path(session.job.folder):
-            return str(session.ctx.image_folder)
+        if Path(find(images)) == Path(handle.job.folder):
+            return images
     except (LookupError, OSError, ValueError):
         pass
-    return str(session.job.folder)
-
-
-def statement_facts(session: Session) -> StatementFacts:
-    """The facts of a brain's job statement as the MCP door states them."""
-    return StatementFacts.from_run(
-        session.spec,
-        session.state,
-        session.ctx,
-        max_resolution=session.tools.run.max_view_edge,
-    )
+    return str(handle.job.folder)
 
 
 def launch_prompt(
@@ -68,90 +45,58 @@ def launch_prompt(
     project: str = "",
     notes: Mapping[str, str] | None = None,
     instructions: str = "",
-    atlas_loader: Any = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     library: str | Path | None = None,
 ) -> str:
-    """The prompt that launches a registering agent on its brains, one or several: the role line,
-    the statement, each brain's opening pages, notes, open review comments and status, the MCP
-    tools, the paragraph on scripts and the person's *instructions*.
+    """The prompt that launches a registering agent on its brains' job *folders*, each named as
+    the MCP server names it when opened in this order.
 
-    *folders* are the brains' job folders; each goes by the name the MCP server gives it when
-    opened in this order. *own* is the agent's own folder: its Python environment (made first when
-    missing), scripts and scratch; for one brain its job folder. *notes* adds to each brain's
-    notes, by its job folder's name. ``ImportError`` when the MCP package is missing; ``OSError`` or
-    ``subprocess.SubprocessError`` when the environment cannot be made; ``ValueError`` for a
-    folder without a job. *library* is the agent's own copy of the library, when it has one
-    (:func:`langslice.job.library_copy.make_copy`): the prompt then says so and each brain's job
-    folder names it. The environment's path is written again either way, so its Python imports
-    the copy when *own* holds one.
-    """
-    from langslice.mcp.server import Brains, open_folder
-
-    def no_job(path: str) -> Any:
-        raise ValueError(f"No LangSlice job in {path}")
-
-    for part in (Path(own.folder) / "scripts", Path(own.folder) / "scratch"):
-        part.mkdir(parents=True, exist_ok=True)
+    *own* is the agent's own folder: its Python environment (made when missing), scripts and
+    scratch. *notes* add to each brain's notes, by its job folder's name. *library* is the
+    agent's own copy of the library, which the prompt names and each brain's job records.
+    ``NoJobError`` for a folder without a job; ``OSError`` or ``SubprocessError`` when the
+    environment cannot be made."""
+    for part in ("scripts", "scratch"):
+        (Path(own.folder) / part).mkdir(parents=True, exist_ok=True)
     environment.ensure(own)
     environment.write_paths(own)
     brains = Brains({})
-    try:
-        given_notes: dict[str, str] = {}
-        for folder in folders:
-            write_engine_notes(Path(folder))
-            name = brains.add(open_folder(str(folder), no_job, atlas_loader))
-            given_notes[name] = (notes or {}).get(Path(folder).name, "")
-            if library is not None:
-                library_copy.record_copy(folder, Path(library).parent)
-        named = list(brains.held.items())
-        first = named[0][1]
-        several = len(named) > 1
-        paragraph = scripting(several=several, library=library is not None).format(
-            **folder_slots(own.folder, first.job.folder),
-            library=library,
-            python=environment.python_of(environment.env_dir(own)),
-            machine=machine_words(),
-            slots=gpu_slots(),
+    for folder in folders:
+        write_engine_notes(Path(folder))
+        brains.add(open_folder(str(folder), atlas_loader))
+        if library is not None:
+            library_copy.record_copy(folder, Path(library).parent)
+    held = [
+        Brain(
+            name, start_folder(session.handle), session.handle, (notes or {}).get(Path(f).name, "")
         )
-        if several:
-            listed = ", ".join(f"{name} ({start_folder(held)})" for name, held in named)
-            role = BRAINS_ROLE.format(project=project, listed=listed)
-        else:
-            role = ONE_ROLE.format(name=named[0][0], folder=start_folder(first))
-        lines = [role, "", statement([(name, statement_facts(held)) for name, held in named]), ""]
-        for name, session in named:
-            lines.append(opening_line(name))
-            said = " ".join(part for part in (session.notes, given_notes[name]) if part.strip())
-            if said:
-                lines.append(BRAIN_NOTES.format(name=name, notes=said))
-            lines += review_lines(name, session.job.layout, session.state)
-            if not untouched(session.state):
-                lines += [BRAIN_STATUS.format(name=name), status_and_notes(session.state), ""]
-        served = ["start_job", "show_stack", *SERVED]
-        lines += [MCP_SERVED.format(served=f"{', '.join(served[:-1])} and {served[-1]}")]
-        lines += ["", paragraph]
-        if instructions.strip():
-            lines += ["", PERSON_INSTRUCTIONS, instructions.strip()]
-        return "\n".join(lines)
-    finally:
-        for session in brains.held.values():
-            session.close()
+        for (name, session), f in zip(brains.held.items(), folders, strict=True)
+    ]
+    scripts = scripting(several=len(held) > 1, library=library is not None).format(
+        **folder_slots(own.folder, held[0].handle.job.folder),
+        library=library,
+        python=environment.python_of(environment.env_dir(own)),
+        machine=machine_words(),
+        slots=gpu_slots(),
+    )
+    return launch_text(
+        held, served=MCP_TOOLS, scripts=scripts, project=project, instructions=instructions
+    )
 
 
-def save(layout: JobLayout, role: str, prompt: str) -> Path:
-    """Save *prompt* exactly in ``logs/launches/<next six-digit number>_<role>.md``."""
+def save(layout: JobLayout, role: str, text: str) -> Path:
+    """Save *text* exactly in ``logs/launches/<next six-digit number>_<role>.md``."""
     folder = layout.launches_dir
     folder.mkdir(parents=True, exist_ok=True)
-    taken = [
-        int(match.group(1)) for path in folder.iterdir() if (match := _NUMBERED.match(path.name))
-    ]
+    taken = [int(m.group(1)) for path in folder.iterdir() if (m := NUMBERED.match(path.name))]
     number = max(taken, default=0) + 1
     while True:
-        path = folder / f"{number:06d}_{role}.md"
         try:
-            with path.open("x", encoding="utf-8", newline="\n") as output:
-                output.write(prompt)
+            with (folder / f"{number:06d}_{role}.md").open(
+                "x", encoding="utf-8", newline="\n"
+            ) as out:
+                out.write(text)
         except FileExistsError:
             number += 1
             continue
-        return path
+        return folder / f"{number:06d}_{role}.md"

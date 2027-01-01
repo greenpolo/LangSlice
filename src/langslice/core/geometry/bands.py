@@ -1,12 +1,9 @@
-"""Work on an image a band of rows at a time, on several threads.
-
-NumPy and SciPy let go of Python's lock while they compute, and a band's temporaries fit the
-processor's cache where a whole image's do not, so arithmetic that takes each pixel by itself is
-quicker in bands and gives the same values.
-"""
+"""Work on an image a band of rows at a time, on several threads (NumPy lets go of Python's
+lock, and a band's temporaries fit the cache)."""
 
 from __future__ import annotations
 
+import itertools
 import os
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -23,8 +20,7 @@ _T = TypeVar("_T")
 
 @dataclass(frozen=True)
 class _Bands:
-    """When an image is split: from *least_pixels* pixels on, into as many bands as the machine
-    opens images on."""
+    """An image of *least_pixels* or more is split into one band per I/O thread."""
 
     least_pixels: int = 1 << 17
 
@@ -51,12 +47,11 @@ def at_once(work: Callable[[_T], _R], items: Sequence[_T]) -> list[_R]:
 
 
 def in_bands(work: Callable[[slice], _R], shape: tuple[int, int]) -> list[_R]:
-    """*work* on every band of rows of a ``(height, width)`` image, in the rows' order. *work* takes
-    the band's rows and must not call this itself."""
+    """*work* on every band of rows of a ``(height, width)`` image, in order."""
     height, width = shape
     count = min(io_threads(), height) if height * width >= BANDS.least_pixels else 1
     bounds = np.linspace(0, height, max(1, count) + 1).astype(int).tolist()
-    return at_once(work, [slice(a, b) for a, b in zip(bounds[:-1], bounds[1:], strict=True)])
+    return at_once(work, list(itertools.starmap(slice, itertools.pairwise(bounds))))
 
 
 def joined(work: Callable[[slice], np.ndarray], shape: tuple[int, int]) -> np.ndarray:

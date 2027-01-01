@@ -1,35 +1,22 @@
-"""``langslice job FOLDER COMMAND``: what a command refuses, and ``python -c``."""
+"""``langslice job FOLDER COMMAND``: a tool is not a command, and ``python`` takes only ``-c``."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-import langslice
 from langslice.cli.job.calls import execute
-from langslice.cli.job.envelope import EXIT_ARGUMENTS
+from langslice.cli.job.envelope import EXIT_ARGUMENTS, Failed
 from langslice.cli.job.environment import python
-from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
+from tests.slab_job import slab_job
 
 
-def _job(images: Path) -> str:
-    with langslice.create_job(images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM) as job:
-        return str(job.folder)
-
-
-def test_a_tool_is_not_a_command(images: Path) -> None:
-    folder = _job(images)
-    for name in ("status", "look", "ops"):
-        refused = execute(folder, name, [])
-        assert refused.error is not None and refused.exit == EXIT_ARGUMENTS
-        assert "open_job" in refused.error["message"]
-        assert "snapshot" in refused.error["message"]
-
-
-def test_python_takes_no_interpreter_option_but_c(
-    images: Path, capsys: pytest.CaptureFixture[str]
+def test_a_tool_is_not_a_command_and_python_takes_no_option_but_c(
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    folder = _job(images)
-    assert python(folder, ["-m", "json.tool"]) != 0
+    with slab_job() as job:
+        for name in ("status", "look", "ops"):
+            refused = execute(str(job.folder), name, [])
+            assert isinstance(refused, Failed) and refused.exit == EXIT_ARGUMENTS
+            assert "open_job" in refused.message and "snapshot" in refused.message
+        assert python(str(job.folder), ["-m", "json.tool"]) != 0
     assert "-c and a line of code" in capsys.readouterr().out

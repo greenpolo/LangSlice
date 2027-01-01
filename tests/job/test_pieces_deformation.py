@@ -1,36 +1,39 @@
-"""Pieces of tissue each carried by its own map, the ground between by a flow that never folds."""
+"""Pieces of tissue each carried by its own map, the ground between by a flow that never folds;
+a warp's flags, measured over the tissue it places and against what it builds on; and tissue a
+warp carries past the placement's grid, drawn where the warp puts it."""
 
 from __future__ import annotations
 
-import numpy as np
-import pytest
+from typing import Any
 
-from langslice.core.geometry.polyaffine import Polyaffine
-from langslice.core.refusal import RefusedError
-from langslice.core.stack.deformable_record import jacobian_determinant
-from langslice.core.stack.flags import FitFlag
-from tests.slab_job import POSITIONS, place_affine, slab_job
+import numpy as np
+from scipy import ndimage
+
+from tests.refusals import refused
+from tests.slab_job import POSITIONS, TRUE_PLACEMENT, place_affine, slab_job
 
 SECTION = "s1.png"
 
 
-def _turned(degrees: float, centre: tuple[float, float]) -> np.ndarray:
+def turned(degrees: float, centre: tuple[float, float]) -> np.ndarray:
     """The 3x3 turn by *degrees* about *centre*, in grid pixels."""
     angle = np.deg2rad(degrees)
-    turn = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
     matrix = np.eye(3)
-    matrix[:2, :2] = turn
-    matrix[:2, 2] = np.asarray(centre) - turn @ np.asarray(centre)
+    matrix[:2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    matrix[:2, 2] = np.asarray(centre) - matrix[:2, :2] @ np.asarray(centre)
     return matrix
 
 
-def _grid(height: int, width: int) -> np.ndarray:
+def grid(section: Any) -> np.ndarray:
+    """``(H, W, 3)``: each fixed image grid pixel's x, y and 1."""
+    width, height = section.fixed_size
     y, x = np.mgrid[0:height, 0:width].astype(np.float64)
-    return np.stack([x, y], axis=-1)
+    return np.stack([x, y, np.ones_like(x)], axis=-1)
 
 
-def _ellipses(height: int, width: int) -> tuple[np.ndarray, np.ndarray, list[tuple[float, float]]]:
-    """Two long pieces side by side, a gap between, and their centres."""
+def ellipses(section: Any) -> tuple[np.ndarray, np.ndarray, list[tuple[float, float]]]:
+    """Two long pieces side by side with a gap between, and their centres."""
+    width, height = section.fixed_size
     y, x = np.mgrid[0:height, 0:width].astype(np.float64)
     centres = [(0.3 * width, 0.5 * height), (0.72 * width, 0.5 * height)]
     left = ((x - centres[0][0]) / (0.17 * width)) ** 2 + ((y - centres[0][1]) / (0.1 * height)) ** 2
@@ -40,88 +43,111 @@ def _ellipses(height: int, width: int) -> tuple[np.ndarray, np.ndarray, list[tup
     return left < 1, right < 1, centres
 
 
-def test_one_piece_with_one_affine_is_that_affine_and_its_inverse() -> None:
-    height, width = 120, 160
-    inside = np.zeros((height, width), dtype=bool)
-    inside[30:90, 40:120] = True
-    stretched = np.array([[1.1, 0.05, 4.0], [0.0, 0.95, -3.0], [0.0, 0.0, 1.0]])
-    affine = _turned(93.0, (80.0, 60.0)) @ stretched
-    flow = Polyaffine.of([inside], [affine])
-    grid = _grid(height, width)
-    expected = grid @ affine[:2, :2].T + affine[:2, 2]
-    assert np.allclose(flow.carry(grid), expected, atol=1e-9)
-    assert np.allclose(flow.carry(expected, inverse=True), grid, atol=1e-9)
+def codes(registration: Any) -> set[str]:
+    """The codes of a deformation's flags."""
+    return {flag["code"] for flag in registration.summary.get("flags", [])}
 
 
-def test_pieces_turned_5_and_93_degrees_hold_their_affines_never_fold_and_invert() -> None:
-    height, width = 300, 400
-    left, right, centres = _ellipses(height, width)
-    affines = [_turned(93.0, centres[0]), _turned(5.0, centres[1])]
-    affines[1][:2, 2] += [6.0, -4.0]
-    flow = Polyaffine.of([left, right], affines)
-    grid = _grid(height, width)
-    carried = flow.carry(grid)
-    for inside, affine in zip((left, right), affines, strict=True):
-        own = grid @ affine[:2, :2].T + affine[:2, 2]
-        assert np.abs(carried - own)[inside].max() < 0.05
-    determinant = jacobian_determinant((carried - grid).astype(np.float32), 1.0)
-    assert determinant.min() > 0
-    back = flow.carry(grid, inverse=True)
-    assert np.abs(flow.carry(back) - grid).max() < 1.0
+def placed(job: Any) -> tuple[Any, np.ndarray]:
+    """SECTION with its true transform written, and that transform as a 3x3 matrix."""
+    place_affine(job, [SECTION])
+    section = job.section(SECTION)
+    return section, np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
 
 
-def test_a_section_s_pieces_turned_apart_are_one_warp_with_no_fold_and_no_flag() -> None:
+def test_pieces_turned_5_and_93_degrees_apart_hold_their_affines_never_fold_and_invert() -> None:
     with slab_job(positions=POSITIONS) as job:
-        place_affine(job, [SECTION])
-        section = job.section(SECTION)
-        width, height = section.fixed_size
-        left, right, centres = _ellipses(height, width)
-        to_native = np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
+        section, to_native = placed(job)
+        left, right, centres = ellipses(section)
         moves = [
-            (left, (to_native @ _turned(93.0, centres[0]))[:2]),
-            (right, (to_native @ _turned(5.0, centres[1]))[:2]),
+            (left, (to_native @ turned(93.0, centres[0]))[:2]),
+            (right, (to_native @ turned(5.0, centres[1]))[:2]),
         ]
         registration = section.pieces_deformation(moves)
-        record = registration.warp.record
-        assert jacobian_determinant(record.field_mm, record.mm_per_px).min() > 0
-        assert record.diagnostics["fold_fraction"] == 0
-        assert record.diagnostics["inverse_consistency_mm"]["max"] < record.mm_per_px
-        codes = {flag["code"] for flag in record.diagnostics["flags"]}
-        assert not codes & {FitFlag.FOLDS, FitFlag.DISPLACEMENT_OUTSIZED}
+        assert registration.summary["fold_fraction"] == 0
+        assert not codes(registration) & {"FOLDS", "DISPLACEMENT_OUTSIZED"}
         made = np.asarray(registration.map)
-        grid = np.concatenate([_grid(height, width), np.ones((height, width, 1))], axis=-1)
         for inside, (_, matrix) in zip((left, right), moves, strict=True):
-            assert np.abs(made - grid @ matrix.T)[inside].max() < 0.05
+            assert np.abs(made - grid(section) @ matrix.T)[inside].max() < 0.05
         assert job.write([registration]).ok
+        fixed = grid(section)[left][::50, :2]
+        native = section.transform_points(fixed, src="fixed", dst="native")
+        assert np.abs(section.transform_points(native, src="native", dst="fixed") - fixed).max() < 1
 
 
-def test_a_piece_carried_by_a_map_of_its_own_keeps_that_map_and_bad_moves_are_refused() -> None:
-    from scipy import ndimage
-
+def test_a_piece_carried_by_its_own_map_keeps_it_bad_moves_are_refused_and_none_is_outsized() -> (
+    None
+):
     with slab_job(positions=POSITIONS) as job:
-        place_affine(job, [SECTION])
-        section = job.section(SECTION)
-        width, height = section.fixed_size
-        left, right, centres = _ellipses(height, width)
-        to_native = np.vstack([section.fixed_to_moving, [0.0, 0.0, 1.0]])
-        grid = np.concatenate([_grid(height, width), np.ones((height, width, 1))], axis=-1)
-        bent = grid @ to_native[:2].T
-        bent[..., 1] += 1.5 * np.sin(grid[..., 0] / 15.0)
-        turned = (to_native @ _turned(20.0, centres[1]))[:2]
-        registration = section.pieces_deformation([(left, bent), (right, turned)])
+        section, to_native = placed(job)
+        left, right, centres = ellipses(section)
+        points = grid(section)
+        bent = points @ to_native[:2].T
+        bent[..., 1] += 1.5 * np.sin(points[..., 0] / 15.0)
+        moved = (to_native @ turned(20.0, centres[1]))[:2]
+        registration = section.pieces_deformation([(left, bent), (right, moved)])
         made = np.asarray(registration.map)
         inner = np.asarray(ndimage.binary_erosion(left, iterations=3), dtype=bool)
         assert np.abs(made - bent)[inner].max() < 0.05
-        assert np.abs(made - grid @ turned.T)[right].max() < 0.05
-        assert registration.warp.record.diagnostics["fold_fraction"] == 0
-        whole = np.ones((height, width), dtype=bool)
-        mirrored = np.array([[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        assert np.abs(made - points @ moved.T)[right].max() < 0.05
+        assert registration.summary["fold_fraction"] == 0
+        whole = np.ones(left.shape, dtype=bool)
         for moves, why in (
             ([], "at least one"),
             ([(whole, np.eye(2))], "2x3"),
             ([(whole, np.full((2, 3), np.nan))], "finite"),
-            ([(whole, mirrored)], "mirrors"),
-            ([(np.zeros_like(whole), turned)], "no pixels"),
+            ([(whole, np.array([[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]))], "mirrors"),
+            ([(np.zeros_like(whole), moved)], "no pixels"),
         ):
-            with pytest.raises(RefusedError, match=why):
+            with refused(match=why):
                 section.pieces_deformation(moves)
+        far = to_native @ turned(5.0, centres[0])
+        far[:2, 2] += [-40.0, 0.0]
+        joined = section.pieces_deformation([(left, far[:2]), (right, moved)])
+        assert not codes(joined) & {"DISPLACEMENT_OUTSIZED", "FOLDS"}
+        assert "DISPLACEMENT_OUTSIZED" in codes(section.deformation_from(np.asarray(joined.map)))
+
+
+def test_a_fold_inside_marked_damage_is_not_flagged_and_one_outside_it_is() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        section, to_native = placed(job)
+        native = np.asarray(section.native_xy(warp="linear"))
+        lost = section.plane.mask(job.atlas.regions("CTX:left"))
+        cols = np.clip(np.rint(native[..., 0]).astype(int), 0, lost.shape[1] - 1)
+        rows = np.clip(np.rint(native[..., 1]).astype(int), 0, lost.shape[0] - 1)
+        distance = np.asarray(ndimage.distance_transform_edt(lost[rows, cols]))
+        row, col = np.unravel_index(int(np.argmax(distance)), distance.shape)
+        assert distance[row, col] > 10
+        points = grid(section)
+        disc = (points[..., 0] - col) ** 2 + (points[..., 1] - row) ** 2 < 25
+        points[disc, 0] = 2 * col - points[disc, 0]
+        folded = points @ to_native[:2].T
+        written = job.write([section.deformation_from(folded)])
+        assert set(written.rows[0]) == {"id", "status", "flagged"}
+        assert written.rows[0]["flagged"].startswith("FOLDS ")
+        assert written.rows[0]["flagged"].endswith("%")
+        assert job.mark_damage(section, ["CTX:left"], note="lost").damaged
+        assert "FOLDS" not in codes(job.section(SECTION).deformation_from(folded))
+
+
+def test_a_piece_the_placement_moved_away_and_the_warp_brought_back_is_drawn() -> None:
+    """A placement moved down and a warp that carries the section's top back up: the overlay's
+    top matches the picture of the placement alone, not cut off where the moved placement's
+    canvas ended."""
+    with slab_job(positions=POSITIONS) as job:
+        section, _ = placed(job)
+        alone = job.look(mode="overlay", sections=[SECTION]).pictures[0].image
+        moved = TRUE_PLACEMENT.copy()
+        moved[1, 2] += 40.0
+        assert job.write([section.transform_from(moved)]).ok
+        pulled = section.native_xy(warp="linear")
+        rows = pulled.shape[0]
+        pulled[..., 1] -= 40.0 * np.clip(
+            (0.35 * rows - np.arange(rows)[:, None]) / (0.1 * rows), 0, 1
+        )
+        assert job.write([section.deformation_from(pulled)]).ok
+        warped = job.look(mode="overlay", sections=[SECTION]).pictures[0].image
+        first, second = (np.asarray(held.convert("L"), np.float32) for held in (alone, warped))
+        top = slice(0, int(0.3 * first.shape[0]))
+        assert first.shape == second.shape
+        assert np.abs(first[top] - second[top]).mean(axis=1).max() < 30.0

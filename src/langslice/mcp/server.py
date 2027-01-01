@@ -1,206 +1,213 @@
-"""LangSlice tools for MCP hosts, with job folders and paged pictures.
+"""LangSlice's reading tools for MCP hosts: ``start_job``, ``show_stack``, ``look`` and
+``status`` over every brain the server holds. Every write is a script's.
 
-The host owns its conversation; LangSlice owns validated settings, the tools and the job's state."""
+Antigravity refuses a request whose inline images pass 25,165,824 bytes and never drops old
+ones, so on that host pictures are smaller JPEGs and the door says how much of its budget it has
+sent."""
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import os
+import re
 import sys
-import uuid
-from collections.abc import Callable, Mapping
-from contextlib import redirect_stdout
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager, redirect_stdout, suppress
 from dataclasses import dataclass, field
 from functools import partial
 from io import FileIO, TextIOWrapper
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Annotated, BinaryIO, cast
 
 import anyio
 from anyio import to_thread
 from mcp.server.lowlevel.server import NotificationOptions, Server
-from mcp.server.models import InitializationOptions
 from mcp.server.stdio import stdio_server
 from mcp.types import ContentBlock, ImageContent, TextContent, Tool, ToolAnnotations
-from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+from pydantic import BaseModel, BeforeValidator, ConfigDict, JsonValue, ValidationError
 
-from langslice.core.pictures.jpeg import JPEG_QUALITY
+from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.pictures.opening import CLAUDE_MAX_VIEW_EDGE
-from langslice.core.pictures.sizes import asked_edge, picture_edge
+from langslice.core.pictures.picture import JPEG_QUALITY, Picture
+from langslice.core.pictures.requests import DEFAULT_EDGE_PX, MAX_IMAGES_PER_CALL
 from langslice.core.refusal import RefusedError
-from langslice.core.stack.stack import Stack
-from langslice.core.workspace import Workspace
+from langslice.core.stack.status import Angles, StatusRow
 from langslice.job.folder.layout import JOB_DIRNAME
-from langslice.job.folder.opening import NoJob, find, read_spec
-from langslice.job.job import Job
+from langslice.job.folder.opening import NoJobError, find, read_spec
+from langslice.job.looking.look import LookMode
 from langslice.job.project import safe_name
-from langslice.job.settings.spec import JobSpec
-from langslice.mcp.budget import ANTIGRAVITY_JPEG_QUALITY, PictureBudget, is_antigravity
+from langslice.job.settings.spec import absolute_path
 from langslice.mcp.pages import opening_pages, result_blocks, save_page
-from langslice.mcp.stdio import protocol_input
-from langslice.verbs.arguments import normalize_arguments
-from langslice.verbs.descriptions.door_text import read_notes
-from langslice.verbs.events import EventLog, plain
-from langslice.verbs.jobs import Opened, create
-from langslice.verbs.tools import PICTURE_SIZE, SERVED, TOOLS, Tools, tools_for
+from langslice.verbs.events import tool_call
+from langslice.verbs.handle import CuttingAngles, JobHandle, LookReply, StatusReply, Warp, create
+from langslice.verbs.prompt import untouched
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 logger = logging.getLogger(__name__)
 
 SERVER_NAME = "langslice"
-
 START_JOB = (
     "Open a brain named in the message that launched you, by its folder; call it once for "
     "each of your brains. Its show_stack pages show the whole stack."
 )
-
 BRAIN = (
     "The brain this call acts on, by the name start_job's reply gives it; needed once more "
     "than one brain is open."
 )
-
-SCRIPTS_ONLY = frozenset({"sheet"})
-"""Arguments this door leaves out: a picture sheet is for a script, which shows every picture."""
-
 INSTRUCTIONS = (
     "LangSlice places histology sections in a brain atlas. Your brains come in the message "
     "that launched you: call `start_job` with each brain's folder first. These tools read; "
     "every write, and `job.submit(...)` that finishes a brain, is made in a script."
 )
-
-
 SHOW_STACK = (
     "Read a brain's opening-picture page (1-based): the whole stack, a page at a time.\n\n"
     f"brain: {BRAIN}"
 )
+DECIMALS = 3
+ANTIGRAVITY_JPEG_QUALITY = 75
+BUDGET_BYTES = 24 * 1024 * 1024
+ANTIGRAVITY_NAMES = frozenset({"antigravity", "agy"})
+STDIN = 0
 
 
-def untitled(schema: object) -> Any:
-    """Return *schema* without its ``title`` keys, at every depth."""
+def is_antigravity(client_name: str) -> bool:
+    """Whether an MCP ``clientInfo.name`` is Antigravity's (``agy``, ``antigravity-client``...)."""
+    return any(part in ANTIGRAVITY_NAMES for part in re.split(r"[^a-z0-9]+", client_name.lower()))
+
+
+def _as_text(value: object) -> object:
+    """A whole number sent where a filename belongs, as text, so the refusal names filenames."""
+    return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
+
+
+def _parsed(value: object) -> object:
+    """JSON text sent where a list or an object belongs, read; a null in an object is not given."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return value
+    if isinstance(value, dict):
+        given = cast("dict[str, object]", value)
+        return {k: v for k, v in given.items() if v is not None}
+    return value
+
+
+Names = Annotated[list[Annotated[str, BeforeValidator(_as_text)]], BeforeValidator(_parsed)]
+Numbers = Annotated[list[float], BeforeValidator(_parsed)]
+Texts = Annotated[list[str], BeforeValidator(_parsed)]
+
+
+class StatusArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    brain: str = ""
+
+
+class LookArguments(StatusArguments):
+    """``look``'s arguments: :meth:`JobHandle.look`'s, and ``brain``."""
+
+    mode: LookMode
+    sections: Names = []
+    positions_mm: Numbers = []
+    images: Texts = []
+    atlas_layers: Texts = []
+    atlas_opacity: float = 0.5
+    warp: Warp = "applied"
+    resolution: int = 0
+    depth: int = OVERLAY_DEPTH
+    cutting_angles: Annotated[CuttingAngles | None, BeforeValidator(_parsed)] = None
+    zoom: Numbers = []
+    region: str = ""
+
+
+class StartArguments(BaseModel):
+    image_folder: str = ""
+
+
+class PageArguments(BaseModel):
+    page: int
+    brain: str = ""
+
+
+def _untitled(schema: JsonValue) -> JsonValue:
     if isinstance(schema, dict):
-        return {key: untitled(value) for key, value in schema.items() if key != "title"}
-    if isinstance(schema, list):
-        return [untitled(value) for value in schema]
-    return schema
+        return {k: _untitled(v) for k, v in schema.items() if k != "title"}
+    return [_untitled(v) for v in schema] if isinstance(schema, list) else schema
+
+
+def _listed(name: str, description: str, model: type[BaseModel], *, read_only: bool) -> Tool:
+    schema = {
+        key: _untitled(value)
+        for key, value in model.model_json_schema().items()
+        if key not in ("additionalProperties", "description", "title")
+    }
+    hint = ToolAnnotations(readOnlyHint=True) if read_only else None
+    return Tool(name=name, description=description, inputSchema=schema, annotations=hint)
+
+
+def _served(name: str, model: type[BaseModel]) -> Tool:
+    doc = inspect.getdoc(getattr(JobHandle, name)) or ""
+    return _listed(name, f"{doc}\n\nbrain: {BRAIN}", model, read_only=True)
+
+
+TOOLS: dict[str, Tool] = {
+    "start_job": _listed("start_job", START_JOB, StartArguments, read_only=False),
+    "show_stack": _listed("show_stack", SHOW_STACK, PageArguments, read_only=True),
+    "look": _served("look", LookArguments),
+    "status": _served("status", StatusArguments),
+}
 
 
 @dataclass
 class Session:
-    """One open job as this door holds it: ``opened`` the job as every door opens it, ``tools``
-    the tools over it, and the door's own user notes and opening pages."""
+    """One open brain as this door holds it: its job and its opening pages."""
 
-    opened: Opened
-    tools: Tools
-    notes: str = ""
-    pages: list[list[ContentBlock]] = field(default_factory=list)
-
-    @property
-    def job(self) -> Job:
-        return self.opened.job
-
-    @property
-    def ctx(self) -> Workspace:
-        return self.opened.ctx
-
-    @property
-    def spec(self) -> JobSpec:
-        return self.job.spec
-
-    @property
-    def state(self) -> Stack:
-        return self.job.state
-
-    def close(self) -> None:
-        """Let the job go: its pictures written, as every door ends a job."""
-        try:
-            self.opened.close()
-        except Exception:
-            logger.warning("Could not finish the job in %s", self.job.folder, exc_info=True)
+    handle: JobHandle
+    pages: list[list[ContentBlock]] = field(default_factory=list[list[ContentBlock]])
 
 
-def brain_name(session: Session) -> str:
-    """The name a session's brain goes by: its folder's name, or its images' folder's, made safe
-    as a project names a brain (:func:`~langslice.job.project.safe_name`)."""
-    folder = Path(session.job.folder)
-    named = Path(session.ctx.image_folder) if folder.name == JOB_DIRNAME else folder
-    return safe_name(named.name)
-
-
-def open_job(opened: Opened) -> Session:
-    """The session of a job opened for this door: its tools, capped at Claude's pictures."""
-    tools = tools_for(opened.job, max_view_edge=CLAUDE_MAX_VIEW_EDGE, door="mcp", capped=True)
-    return Session(opened, tools)
-
-
-def arm_opening(session: Session, quality: int = JPEG_QUALITY) -> int:
-    """The brain's opening pages, made once; their number."""
-    if not session.pages:
-        session.pages = opening_pages(session, quality)
-    return len(session.pages)
-
-
-def opened_reply(
-    session: Session, name: str, others: int, quality: int = JPEG_QUALITY
-) -> list[ContentBlock]:
-    """``start_job``'s reply for a brain a launching message named."""
-    pages = arm_opening(session, quality)
-    shown = "page 1" if pages == 1 else f"pages 1 to {pages}"
-    naming = f'brain="{name}", ' if others else ""
-    held = (
-        f' {others + 1} brains are open: pass brain="{name}" to every tool for this one.'
-        if others
-        else ""
+def open_folder(path: str, atlas_loader: Callable[[str], BrainAtlas] | None) -> Session:
+    """The brain of the folder the host names, an image folder or its job folder, capped at
+    Claude's pictures; ``NoJobError``, saying how to make one, for a folder without a job."""
+    folder = find(path)
+    handle = create(
+        read_spec(folder),
+        folder=folder,
+        atlas_loader=atlas_loader,
+        door="mcp",
+        max_view_edge=CLAUDE_MAX_VIEW_EDGE,
     )
-    return [
-        TextContent(
-            type="text",
-            text=(
-                f"Brain {name} opened: {session.job.folder}. "
-                f"{len(session.state.in_order())} sections. The opening is "
-                f"show_stack({naming}page) {shown}."
-                f"{held}"
-            ),
-        )
-    ]
-
-
-def open_folder(
-    path: str,
-    spec_for: Callable[[str], JobSpec],
-    atlas_loader: Callable[[str], Any] | None,
-) -> Session:
-    """The job of the folder the host names: an image folder or its job folder.
-
-    A job made there opens as it stands; a folder without one gets its job from the job flags
-    (*spec_for*)."""
-    try:
-        folder = find(path)
-    except NoJob:
-        return open_job(create(spec_for(path), atlas_loader=atlas_loader, door="mcp"))
-    opened = create(read_spec(folder), folder=folder, atlas_loader=atlas_loader, door="mcp")
-    session = open_job(opened)
-    session.notes = read_notes(session.job.layout)
-    return session
+    handle.job.picture_cap = MAX_IMAGES_PER_CALL
+    return Session(handle)
 
 
 class Brains:
-    """The brains a server holds, by name (:func:`brain_name`), in the order opened."""
+    """The brains a server holds, by name, in the order opened."""
 
     def __init__(self, held: dict[str, Session]) -> None:
         self.held = held
 
     def named(self, folder: str) -> Session | None:
         """The open brain whose job folder or image folder is *folder*."""
-        wanted = os.path.normcase(os.path.abspath(folder))
+        wanted = os.path.normcase(absolute_path(folder))
         for session in self.held.values():
-            places = (session.ctx.image_folder, str(session.job.folder))
-            if wanted in (os.path.normcase(os.path.abspath(place)) for place in places):
+            places = (session.handle.workspace.image_folder, str(session.handle.job.folder))
+            if wanted in (os.path.normcase(absolute_path(place)) for place in places):
                 return session
         return None
 
     def add(self, session: Session) -> str:
-        """Hold *session*; the name it goes by (its brain's, numbered when taken)."""
-        base = brain_name(session)
+        """Hold *session* under its folder's name (its images' folder's for ``langslice/``),
+        made safe as a project names a brain and numbered when taken; the name."""
+        folder = Path(session.handle.job.folder)
+        if folder.name == JOB_DIRNAME:
+            folder = Path(session.handle.workspace.image_folder)
+        base = safe_name(folder.name)
         name, number = base, 2
         while name in self.held:
             name, number = f"{base}-{number}", number + 1
@@ -208,350 +215,329 @@ class Brains:
         return name
 
     def pick(self, brain: str) -> Session:
-        """The open brain *brain* names, or the only one open; refused when it is ambiguous
-        or not open."""
+        """The open brain *brain* names, or the only one open; refused when ambiguous or not
+        open."""
         if not self.held:
             raise RefusedError("Open a brain first: start_job(image_folder=...).")
         if brain:
             found = self.held.get(brain) or self.named(brain)
             if found is None:
-                raise RefusedError(
-                    f"No open brain {brain!r}. Open: {', '.join(self.held)}.",
-                )
+                raise RefusedError(f"No open brain {brain!r}. Open: {', '.join(self.held)}.")
             return found
         if len(self.held) > 1:
             raise RefusedError(
-                f"Several brains are open ({', '.join(self.held)}): say which with brain=.",
+                f"Several brains are open ({', '.join(self.held)}): say which with brain=."
             )
         return next(iter(self.held.values()))
 
 
-def refusal_blocks(refusal: RefusedError) -> list[ContentBlock]:
-    """A refusal as a tool's reply."""
-    return [TextContent(type="text", text=json.dumps(refusal.payload()))]
-
-
-class ToolFailed(Exception):
+class ToolFailedError(Exception):
     """A call the door could not run; the host reads the message as the error result."""
 
 
-@dataclass(frozen=True)
-class Listed:
-    """One tool as this door lists it, and the model its arguments are checked against."""
-
-    tool: Tool
-    arguments: type[BaseModel]
-    parameters: Mapping[str, object] = field(default_factory=dict[str, object])
-
-
-def listed(
-    name: str,
-    description: str,
-    parameters: Mapping[str, tuple[object, object]],
-    *,
-    read_only: bool | None,
-) -> Listed:
-    """Declare tool *name* with *parameters* (``{argument: (type, default)}``, ``...`` required)."""
-    fields: dict[str, Any] = dict(parameters)
-    model = create_model(
-        f"{name}Arguments",
-        __config__=ConfigDict(extra="forbid", arbitrary_types_allowed=True),
-        **fields,
-    )
-    schema = untitled(model.model_json_schema())
-    schema.pop("additionalProperties", None)
-    tool = Tool(
-        name=name,
-        description=description,
-        inputSchema=schema,
-        annotations=None if read_only is None else ToolAnnotations(readOnlyHint=read_only),
-    )
-    return Listed(tool, model, {key: annotation for key, (annotation, _) in parameters.items()})
+def _shortened(value: object, names: Mapping[str, str]) -> JsonValue:
+    """*value* as JSON the agent reads: each filename its short name, numbers rounded."""
+    if isinstance(value, dict):
+        given = cast("dict[object, object]", value)
+        return {names.get(str(k), str(k)): _shortened(v, names) for k, v in given.items()}
+    if isinstance(value, (list, tuple)):
+        return [_shortened(item, names) for item in cast("Sequence[object]", value)]
+    if isinstance(value, str):
+        return names.get(value, value)
+    if isinstance(value, float):
+        return round(value, DECIMALS)
+    return value if value is None or isinstance(value, (bool, int)) else str(value)
 
 
-def log_door_call(
-    session: Session, name: str, arguments: Mapping[str, Any], *, failed: bool, status: str
-) -> None:
-    """Write the ``tool_start``/``tool_end`` lines of a call the door itself answers or refuses."""
-    log = EventLog(session.job, "mcp")
-    fields: dict[str, Any] = {
-        "name": name,
-        "execution_id": uuid.uuid4().hex,
-        "args": plain(dict(arguments)),
+def refusal_blocks(
+    refusal: RefusedError, names: Mapping[str, str] | None = None
+) -> list[ContentBlock]:
+    """A refusal as a tool's reply: its status, message and facts."""
+    payload = _shortened(refusal.payload(), names or {})
+    return [TextContent(type="text", text=json.dumps(payload))]
+
+
+def _angles(angles: Angles) -> dict[str, JsonValue]:
+    return {"pitch": angles["pitch"], "yaw": angles["yaw"]}
+
+
+def agent_row(row: StatusRow) -> dict[str, JsonValue]:
+    """A status row as the agent reads it: what is not a default, each transform and
+    deformation by kind only (the overlay shows whether it sits right)."""
+    angles, transform = row["cutting_angles_deg"], row["transform"]
+    deformation, landmarks = row["deformation"], row["landmarks"]
+    regions: list[JsonValue] = list(row["damaged_regions"])
+    shown: dict[str, JsonValue] = {
+        "id": row["id"],
+        "position_mm": row["position_mm"],
+        "position_source": None if row["position_source"] == "written" else row["position_source"],
+        "delta_to_next_mm": row["delta_to_next_mm"],
+        "flip": row["flip"] or None,
+        "rotation_deg": row["rotation_deg"] or None,
+        "cutting_angles_deg": None if angles is None else _angles(angles),
+        "damaged_regions": regions or None,
+        "damaged": (row["damaged"] and not regions) or None,
+        "damage_by_user": row["damage_by_user"] or None,
+        "transform": None if transform is None else transform.get("kind") or None,
+        "deformation": None if deformation is None else deformation["method"],
+        "landmarks": None
+        if landmarks is None
+        else {"total": landmarks["total"], "stale": landmarks["stale"]},
     }
-    log({"kind": "tool_start", **fields})
-    log({"kind": "tool_end", **fields, "failed": failed, "response": {"status": status}})
+    return {key: value for key, value in shown.items() if value is not None}
 
 
-def without_arguments(doc: str, names: frozenset[str]) -> str:
-    """*doc* without the ``Args:`` entries of *names* (each its line and the lines indented under
-    it)."""
-    kept: list[str] = []
-    dropping = False
-    for line in doc.split("\n"):
-        entry = line[2:].split(":", 1)[0] if line.startswith("  ") and line[2:3] != " " else None
-        if entry is not None:
-            dropping = entry in names
-        elif not line.startswith("    "):
-            dropping = False
-        if not dropping:
-            kept.append(line)
-    return "\n".join(kept)
+def status_body(handle: JobHandle, reply: StatusReply) -> dict[str, JsonValue]:
+    """``status``'s answer: the rows, or while nothing is placed one line saying so."""
+    body: dict[str, JsonValue] = {"rows": [agent_row(row) for row in reply.rows]}
+    state = handle.job.state
+    if untouched(state):
+        count = len(state.slices)
+        body = {"note": f"{count} sections, none placed yet (all at their starting positions)."}
+    angles = reply.cutting_angles_deg
+    body["cutting_angles_deg"] = angles if isinstance(angles, str) else _angles(angles)
+    body["interval_breaks"] = list(reply.interval_breaks)
+    body["raw_channels"] = _shortened(reply.raw_channels, {})
+    return body
 
 
-def served_listing(name: str) -> Listed:
-    """The tool *name* as this door lists it: its description and arguments, less
-    :data:`SCRIPTS_ONLY`, and ``brain``."""
-    tool = TOOLS[name]
-    parameters: dict[str, tuple[object, object]] = {
-        key: (
-            parameter.annotation,
-            ... if parameter.default is parameter.empty else parameter.default,
-        )
-        for key, parameter in tool.signature.parameters.items()
-        if key not in SCRIPTS_ONLY
-    }
-    parameters["brain"] = (str, "")
-    return listed(
-        name,
-        without_arguments(tool.doc, SCRIPTS_ONLY) + "\n\nbrain: " + BRAIN,
-        parameters,
-        read_only=not tool.writes,
-    )
+def look_body(reply: LookReply) -> dict[str, JsonValue]:
+    """``look``'s answer: the pictures' numbers, those left out and how to get them, the
+    failures and the size note."""
+    body: dict[str, JsonValue] = {}
+    if reply.resolution_note:
+        body["resolution_note"] = reply.resolution_note
+    body["pictures"] = [{"id": picture.number} for picture in reply.pictures]
+    if reply.not_shown:
+        body["not_shown"] = [
+            {
+                "mode": item.mode,
+                "sections": list(item.sections),
+                **({"positions_mm": [item.position_mm]} if item.position_mm is not None else {}),
+                "how": item.how,
+            }
+            for item in reply.not_shown
+        ]
+    if reply.render_failed:
+        body["render_failed"] = [dict(item) for item in reply.render_failed]
+    body["images_attached"] = len(reply.pictures)
+    return body
 
 
-def checked(
-    entry: Listed, name: str, arguments: Mapping[str, Any], tool: Callable[..., object] | None
-) -> dict[str, Any]:
-    """*arguments* as the listed schema takes them.
-
-    A JSON text where an object, list or number belongs is read as JSON; with the *tool*,
-    a number where a section's filename belongs becomes its text. When some argument is not the
-    tool's they are given back unchecked, for the tool to refuse. ``ToolFailed`` when an
-    argument does not fit.
-    """
-    given = dict(arguments)
-    for key, value in arguments.items():
-        if isinstance(value, str) and entry.parameters.get(key, str) is not str:
-            try:
-                parsed = json.loads(value)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(parsed, str | int | float):
-                given[key] = parsed
-    if tool is not None:
-        given = normalize_arguments(tool, given)
-    try:
-        model = entry.arguments.model_validate(given)
-    except ValidationError as exc:
-        if any(error["type"] == "extra_forbidden" for error in exc.errors()):
-            return given
-        raise ToolFailed(f"Error executing tool {name}: {exc}") from exc
-    return {key: getattr(model, key) for key in type(model).model_fields}
+def answered(
+    handle: JobHandle, name: str, arguments: Mapping[str, object], *, small: bool
+) -> tuple[dict[str, JsonValue], Sequence[Picture]]:
+    """``status`` or ``look`` (on Antigravity, *small*, at half the default size) answered."""
+    if name == "status":
+        StatusArguments.model_validate(arguments)
+        return status_body(handle, handle.status()), ()
+    given = LookArguments.model_validate(arguments)
+    options = given.model_dump(exclude_defaults=True, exclude={"brain", "mode", "sections"})
+    if small and not given.resolution:
+        options["resolution"] = DEFAULT_EDGE_PX // 2
+    looked = handle.look(given.mode, given.sections, **options)
+    return look_body(looked), looked.pictures
 
 
 class Door:
-    """The MCP door: a low-level MCP server whose tools are the reading tools (:data:`SERVED`) over
-    every brain it holds.
+    """The MCP door: a low-level MCP server over every brain it holds.
 
-    It adds its own ``start_job`` and ``show_stack``; every tool is listed from the start, so a
-    host that never refreshes its list still sees them, and one called before ``start_job`` is
-    refused naming it. A call is checked against the schema it was listed with and handed to the
-    brain's tools. Each call runs in a worker thread of its own.
+    Every tool is listed from the start, so a host that never refreshes its list sees them, and
+    one called before ``start_job`` is refused naming it. Each call runs in a worker thread.
     """
 
     def __init__(
         self,
-        spec_for: Callable[[str], JobSpec],
         *,
-        atlas_loader: Callable[[str], Any] | None = None,
+        atlas_loader: Callable[[str], BrainAtlas] | None = None,
         sessions: dict[str, Session] | None = None,
         harness: str = "",
     ) -> None:
-        self.spec_for = spec_for
         self.harness = harness
         self.atlas_loader = atlas_loader
         self.brains = Brains({} if sessions is None else sessions)
-        self.listing: dict[str, Listed] = {
-            "start_job": listed(
-                "start_job", START_JOB, {"image_folder": (str, "")}, read_only=None
-            ),
-            "show_stack": listed(
-                "show_stack",
-                SHOW_STACK,
-                {"page": (int, ...), "brain": (str, "")},
-                read_only=True,
-            ),
-            **{name: served_listing(name) for name in SERVED},
-        }
         self.client = ""
-        self.budget = PictureBudget()
-        self.server: Server[Any, Any] = Server(SERVER_NAME, instructions=INSTRUCTIONS)
+        self.sent_bytes = 0
+        self.server: Server[object, object] = Server(SERVER_NAME, instructions=INSTRUCTIONS)
         self.server.list_tools()(self.list_tools)
         self.server.call_tool(validate_input=False)(self.call_tool)
 
     async def list_tools(self) -> list[Tool]:
-        """The tools listed so far, in the order they were added."""
-        return [entry.tool for entry in self.listing.values()]
+        return list(TOOLS.values())
 
     @property
     def antigravity(self) -> bool:
-        """Whether the host is Antigravity: ``langslice mcp --harness antigravity`` (as the
-        Antigravity plugin starts it), or the ``clientInfo.name`` it sent at ``initialize``."""
+        """Whether the host is Antigravity: ``--harness antigravity``, or the
+        ``clientInfo.name`` it sent at ``initialize``."""
         if is_antigravity(self.harness):
             return True
-        try:
+        with suppress(LookupError):
             params = self.server.request_context.session.client_params
-        except LookupError:
-            params = None
-        if params is not None:
-            self.client = params.clientInfo.name
+            self.client = self.client if params is None else params.clientInfo.name
         return is_antigravity(self.client)
 
-    def counted(self, blocks: list[ContentBlock]) -> list[ContentBlock]:
-        """*blocks* with the picture bytes added to the session's total, and on Antigravity a last
-        line saying how much of its budget that is."""
+    def counted(self, blocks: list[ContentBlock], *, line: bool = False) -> list[ContentBlock]:
+        """*blocks* with their picture bytes added to the session's total, and on Antigravity a
+        last line saying how much of its budget that is (with *line* even without pictures)."""
         sent = sum(len(block.data) * 3 // 4 for block in blocks if isinstance(block, ImageContent))
-        self.budget.add(sent)
-        if sent and self.antigravity:
-            blocks = [*blocks, TextContent(type="text", text=self.budget.line())]
-        return blocks
+        self.sent_bytes += sent
+        if not ((sent or line) and self.antigravity):
+            return blocks
+        total = self.sent_bytes
+        said = (
+            f"Picture budget: {total / 1048576:.1f} of {BUDGET_BYTES // 1048576} MB used "
+            f"({total * 100 // BUDGET_BYTES}%); pictures you open yourself count too."
+        )
+        return [*blocks, TextContent(type="text", text=said)]
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> list[ContentBlock]:
-        """Run the listed tool *name*; ``ToolFailed`` for a tool not listed or a misfit call."""
-        entry = self.listing.get(name)
-        if entry is None:
-            raise ToolFailed(f"Unknown tool: {name}")
-        if name in ("start_job", "show_stack"):
-            known = {key: value for key, value in arguments.items() if key in entry.parameters}
-            given = checked(entry, name, known, None)
-            if name == "start_job":
-                return await self.start_job(**given)
-            return await self.show_stack(**given)
-        brain = str(arguments.get("brain") or "")
+    async def call_tool(self, name: str, arguments: dict[str, object]) -> list[ContentBlock]:
+        """Run tool *name*; ``ToolFailedError`` for a tool not listed."""
+        match name:
+            case "start_job":
+                return await self.start_job(str(arguments.get("image_folder") or ""))
+            case "show_stack":
+                return await self.show_stack(arguments)
+            case "look" | "status":
+                return await self.served(name, arguments)
+            case _:
+                raise ToolFailedError(f"Unknown tool: {name}")
+
+    async def served(self, name: str, arguments: dict[str, object]) -> list[ContentBlock]:
+        """``look`` or ``status`` on the brain the call names."""
         try:
-            session = self.brains.pick(brain)
+            handle = self.brains.pick(str(arguments.get("brain") or "")).handle
         except RefusedError as refusal:
             return refusal_blocks(refusal)
-        try:
-            given = checked(entry, name, arguments, TOOLS[name].declared())
-        except ToolFailed:
-            log_door_call(session, name, arguments, failed=True, status="error")
-            raise
-        sent = {key: value for key, value in given.items() if key != "brain"}
-
+        names = handle.job.state.short_names()
         small = self.antigravity
-        halve = small and not sent.get(PICTURE_SIZE)
 
-        def invoke() -> object:
-            if halve:
-                with asked_edge(picture_edge(session.ctx) // 2):
-                    return session.tools.call(name, **sent)
-            return session.tools.call(name, **sent)
+        def invoke() -> list[ContentBlock]:
+            try:
+                body, pictures = answered(handle, name, arguments, small=small)
+            except ValidationError as error:
+                said = "; ".join(
+                    f"{'.'.join(str(p) for p in problem['loc']) or '(top level)'}: {problem['msg']}"
+                    for problem in error.errors()
+                )
+                refusal = RefusedError(f"{name}: {said}. Nothing was done.")
+                with suppress(RefusedError), tool_call(handle.job, "mcp", name, [], arguments):
+                    raise refusal from None
+                return refusal_blocks(refusal, names)
+            except RefusedError as refusal:
+                return refusal_blocks(refusal, names)
+            except Exception as error:
+                logger.exception("Tool %s failed", name)
+                return refusal_blocks(RefusedError(f"{type(error).__name__}: {error}"), names)
+            lean = {key: _shortened(value, names) for key, value in body.items()}
+            quality = ANTIGRAVITY_JPEG_QUALITY if small else JPEG_QUALITY
+            return result_blocks(handle.job, lean, pictures, quality=quality)
 
-        result = await to_thread.run_sync(invoke)
-        quality = ANTIGRAVITY_JPEG_QUALITY if small else JPEG_QUALITY
-        blocks = self.counted(result_blocks(result, job=session.job, tool=name, quality=quality))
-        if small and name == "status" and not any(isinstance(b, ImageContent) for b in blocks):
-            blocks = [*blocks, TextContent(type="text", text=self.budget.line())]
-        return blocks
+        blocks = await to_thread.run_sync(invoke)
+        return self.counted(blocks, line=name == "status")
 
-    def install(self, session: Session) -> None:
-        """Hold *session*."""
-        self.brains.add(session)
-
-    async def show_stack(self, page: int, brain: str = "") -> list[ContentBlock]:
-        """:data:`SHOW_STACK`."""
-        try:
-            session = self.brains.pick(brain)
-        except RefusedError as refusal:
-            return refusal_blocks(refusal)
+    async def _pages(self, session: Session) -> list[list[ContentBlock]]:
         if not session.pages:
             quality = ANTIGRAVITY_JPEG_QUALITY if self.antigravity else JPEG_QUALITY
-            session.pages = await to_thread.run_sync(opening_pages, session, quality)
-        if not 1 <= page <= len(session.pages):
-            log_door_call(
-                session, "show_stack", {"page": page, "brain": brain}, failed=True, status="error"
-            )
-            raise ToolFailed(
-                f"Error executing tool show_stack: page must be between 1 and {len(session.pages)}"
-            )
-        blocks = session.pages[page - 1]
-        log_door_call(
-            session, "show_stack", {"page": page, "brain": brain}, failed=False, status="ok"
-        )
-        save_page(session, page, blocks)
+            session.pages = await to_thread.run_sync(opening_pages, session.handle, quality)
+        return session.pages
+
+    async def show_stack(self, arguments: Mapping[str, object]) -> list[ContentBlock]:
+        """:data:`SHOW_STACK`."""
+        try:
+            given = PageArguments.model_validate(arguments)
+        except ValidationError as error:
+            raise ToolFailedError(f"Error executing tool show_stack: {error}") from error
+        try:
+            session = self.brains.pick(given.brain)
+        except RefusedError as refusal:
+            return refusal_blocks(refusal)
+        pages = await self._pages(session)
+        with tool_call(session.handle.job, "mcp", "show_stack", [], given.model_dump()):
+            if not 1 <= given.page <= len(pages):
+                raise ToolFailedError(
+                    f"Error executing tool show_stack: page must be between 1 and {len(pages)}"
+                )
+            blocks = pages[given.page - 1]
+            save_page(session.handle.job, given.page, blocks)
         return self.counted(blocks)
 
-    async def start_job(self, image_folder: str = "") -> list[ContentBlock]:
-        """:data:`START_JOB`: open a brain the launch message names and give its tools."""
+    async def start_job(self, image_folder: str) -> list[ContentBlock]:
+        """:data:`START_JOB`: open a brain the launch message names."""
         if not image_folder:
-            refusal = RefusedError("Name a brain's folder: start_job(image_folder=...).")
-            return refusal_blocks(refusal)
-        wanted = os.path.abspath(os.path.expanduser(image_folder))
+            return refusal_blocks(
+                RefusedError("Name a brain's folder: start_job(image_folder=...).")
+            )
+        wanted = absolute_path(image_folder)
         session = self.brains.named(wanted)
         if session is None:
-            session = await to_thread.run_sync(
-                partial(open_folder, wanted, self.spec_for, self.atlas_loader)
-            )
-            self.install(session)
+            try:
+                session = await to_thread.run_sync(partial(open_folder, wanted, self.atlas_loader))
+            except NoJobError as exc:
+                return refusal_blocks(RefusedError(str(exc)))
+            self.brains.add(session)
         name = next(key for key, held in self.brains.held.items() if held is session)
-        log_door_call(
-            session, "start_job", {"image_folder": image_folder}, failed=False, status="ok"
+        with tool_call(session.handle.job, "mcp", "start_job", [], {"image_folder": image_folder}):
+            pages = len(await self._pages(session))
+        brains = len(self.brains.held)
+        shown = "page 1" if pages == 1 else f"pages 1 to {pages}"
+        naming = f'brain="{name}", ' if brains > 1 else ""
+        held = (
+            f' {brains} brains are open: pass brain="{name}" to every tool.' if brains > 1 else ""
         )
-        quality = ANTIGRAVITY_JPEG_QUALITY if self.antigravity else JPEG_QUALITY
-        return await to_thread.run_sync(
-            opened_reply, session, name, len(self.brains.held) - 1, quality
+        count = len(session.handle.job.state.slices)
+        text = (
+            f"Brain {name} opened: {session.handle.job.folder}. {count} sections. The opening is "
+            f"show_stack({naming}page) {shown}.{held}"
         )
+        return [TextContent(type="text", text=text)]
 
 
 def build_server(
-    spec_for: Callable[[str], JobSpec],
     folder: str | None = None,
     *,
-    atlas_loader: Callable[[str], Any] | None = None,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
     sessions: dict[str, Session] | None = None,
     harness: str = "",
 ) -> Door:
-    """The door."""
-    door = Door(spec_for, atlas_loader=atlas_loader, sessions=sessions, harness=harness)
+    """The door, holding the brain in *folder* when one is given."""
+    door = Door(atlas_loader=atlas_loader, sessions=sessions, harness=harness)
     if folder is not None:
-        door.install(
-            open_folder(os.path.abspath(os.path.expanduser(folder)), spec_for, atlas_loader)
-        )
+        door.brains.add(open_folder(absolute_path(folder), atlas_loader))
     return door
 
 
-def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None, harness: str = "") -> None:
-    """Run the server over stdio until the host disconnects.
+@contextmanager
+def protocol_input() -> Generator[BinaryIO]:
+    """Hold the host's input for the protocol alone while the block runs, yielded unbuffered;
+    the process's own stdin reads the null device meanwhile (on Windows a module loaded while
+    the protocol waits on the process's stdin never finishes loading)."""
+    saved = os.dup(STDIN)
+    wire = os.fdopen(os.dup(saved), "rb", buffering=0)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, STDIN)
+    os.close(null)
+    try:
+        yield wire
+    finally:
+        os.dup2(saved, STDIN)
+        os.close(saved)
 
-    The protocol gets private duplicates of stdout and stdin
-    (:func:`langslice.mcp.stdio.protocol_input`): what libraries print lands on stderr, and on
-    Windows a module loaded while the protocol waits on the process's own stdin never finishes
-    loading."""
+
+def serve(folder: str | None = None, harness: str = "") -> None:
+    """Run the server over stdio until the host disconnects. The protocol gets private
+    duplicates of stdout and stdin: what libraries print lands on stderr."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     sys.stdout.flush()
     wire = os.fdopen(os.dup(sys.stdout.fileno()), "wb", buffering=0)
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     with redirect_stdout(sys.stderr), protocol_input() as host_input:
-        sessions: dict[str, Session] = {}
-        door = build_server(spec_for, folder, sessions=sessions, harness=harness)
-        try:
-            anyio.run(_run_stdio, door.server, wire, host_input)
-        finally:
-            for session in sessions.values():
-                session.close()
+        anyio.run(_run_stdio, build_server(folder, harness=harness).server, wire, host_input)
 
 
-def initialization_options(server: Server[Any, Any]) -> InitializationOptions:
-    """What the server tells the host when it connects, with ``tools.listChanged`` advertised."""
-    return server.create_initialization_options(NotificationOptions(tools_changed=True))
-
-
-async def _run_stdio(server: Server[Any, Any], wire: FileIO, host_input: BinaryIO) -> None:
+async def _run_stdio(server: Server[object, object], wire: FileIO, host_input: BinaryIO) -> None:
     text = TextIOWrapper(wire, encoding="utf-8", newline="\n", write_through=True)
     out = anyio.wrap_file(text)
     source = anyio.wrap_file(TextIOWrapper(host_input, encoding="utf-8", errors="replace"))
-    streams = stdio_server(stdin=source, stdout=out)
-    async with streams as (read_stream, write_stream):
-        await server.run(read_stream, write_stream, initialization_options(server))
+    async with stdio_server(stdin=source, stdout=out) as (read_stream, write_stream):
+        options = server.create_initialization_options(NotificationOptions(tools_changed=True))
+        await server.run(read_stream, write_stream, options)

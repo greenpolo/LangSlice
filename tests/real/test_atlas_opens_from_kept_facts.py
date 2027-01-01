@@ -19,50 +19,37 @@ pytestmark = pytest.mark.slow
 
 SCRIPT = """
 import hashlib, json, sys
-from langslice.core.atlas.load import load_atlas
-from langslice.core.atlas.ontology import ontology_of
+from langslice.core.atlas.atlas import load_atlas
 
 atlas = load_atlas(sys.argv[1])
-tree = ontology_of(atlas)
 print(json.dumps({
     "brainglobe": "brainglobe_atlasapi" in sys.modules,
-    "name": atlas.atlas_name,
-    "orientation": atlas.orientation,
-    "resolution": list(atlas.resolution),
-    "shape": list(atlas.shape),
-    "metadata": hashlib.sha256(json.dumps(atlas.metadata, sort_keys=True).encode()).hexdigest(),
-    "regions": hashlib.sha256(
-        json.dumps([sorted(record.items()) for record in atlas.structures.values()]).encode()
-    ).hexdigest(),
+    "facts": hashlib.sha256(atlas.facts.model_dump_json().encode()).hexdigest(),
     "count": len(atlas.structures),
-    "parents": hashlib.sha256(json.dumps(sorted(tree.parent.items())).encode()).hexdigest(),
-    "references": list(atlas.additional_references),
+    "shape": list(atlas.shape),
+    "resolution": list(atlas.resolution),
+    "parents": hashlib.sha256(json.dumps(sorted(atlas.ontology.parent.items())).encode())
+    .hexdigest(),
+    "template": hashlib.sha256(atlas.template[100].tobytes()).hexdigest(),
 }))
 """
 
 
 def opened(cache: Path) -> dict[str, object]:
     env = {**os.environ, "LANGSLICE_ATLAS_CACHE": str(cache)}
-    result = subprocess.run(
-        [sys.executable, "-c", SCRIPT, ATLAS_NAME],
-        capture_output=True,
-        text=True,
-        timeout=300,
-        env=env,
-    )
+    run = [sys.executable, "-c", SCRIPT, ATLAS_NAME]
+    result = subprocess.run(run, capture_output=True, text=True, check=False, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
 def test_a_second_process_opens_the_same_atlas_without_brainglobe(tmp_path: Path) -> None:
     real = atlas_or_skip()
-
-    first = opened(tmp_path / "atlas-cache")
-    second = opened(tmp_path / "atlas-cache")
-
-    assert first.pop("brainglobe") is True
-    assert second.pop("brainglobe") is False
+    first, second = opened(tmp_path / "atlas-cache"), opened(tmp_path / "atlas-cache")
+    assert (first.pop("brainglobe"), second.pop("brainglobe")) == (True, False)
     assert second == first
-    assert second["count"] == len(real.structures)
-    assert second["shape"] == list(real.shape)
-    assert second["resolution"] == list(real.resolution)
+    assert (second["count"], second["shape"], second["resolution"]) == (
+        len(real.structures),
+        list(real.shape),
+        list(real.resolution),
+    )

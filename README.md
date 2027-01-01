@@ -21,7 +21,7 @@ fitting the section to the atlas, with the registration tools pictured below
 or fitting scripts of their own.
 
 <p align="center">
-  <img alt="Section images go to LangSlice agents running in Claude Code, Codex or Antigravity, which drive DeepSlice, STalign, emlddmm, FireANTs, elastix and SPOmiAlign; out come the same sections with atlas region outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/readme_figure.png" width="780">
+  <img alt="Section images go to LangSlice agents running in Claude Code, Codex or Antigravity, which use DeepSlice, FireANTs, elastix and SPOmiAlign and ideas from STalign and emlddmm; out come the same sections with atlas region outlines" src="https://raw.githubusercontent.com/greenpolo/LangSlice/main/assets/readme_figure.png" width="780">
   <br>
   <sub>Sections: Allen Mouse Brain Connectivity Atlas, Allen Institute for Brain Science (<a href="https://connectivity.brain-map.org">connectivity.brain-map.org</a>).</sub>
 </p>
@@ -127,9 +127,9 @@ If your agent used these tools, cite them too:
   [doi:10.1038/s41467-026-72508-3](https://doi.org/10.1038/s41467-026-72508-3)
 - SPOmiAlign: Wang Y, et al. *Brief Bioinform* 27, bbag331 (2026).
   [doi:10.1093/bib/bbag331](https://doi.org/10.1093/bib/bbag331)
-- STalign (LangSlice's LDDMM follows its method): Clifton K, et al. *Nat Commun* 14, 8123 (2023).
+- STalign (LangSlice's cell density images follow its method): Clifton K, et al. *Nat Commun* 14, 8123 (2023).
   [doi:10.1038/s41467-023-43915-7](https://doi.org/10.1038/s41467-023-43915-7)
-- emlddmm (LangSlice's stack fit follows its method): Tward D, et al. *Nat Commun* 16, 10398 (2025).
+- emlddmm (LangSlice's model of a section, a plane through the atlas with its own in-plane warp, follows its method): Tward D, et al. *Nat Commun* 16, 10398 (2025).
   [doi:10.1038/s41467-025-65317-7](https://doi.org/10.1038/s41467-025-65317-7)
 
 And the atlas you registered to; for the Allen mouse atlas, Wang Q, et al.

@@ -1,56 +1,89 @@
-"""A section's landmark pairs: points on the section matched to the atlas."""
+"""A section's landmark pairs as the stack stores them."""
 
 from __future__ import annotations
 
-from langslice.core.stack.part import Flag, Object, Part, Point, Whole
+from typing import TYPE_CHECKING
+
+from pydantic import ConfigDict
+
+from langslice.core.space import Plane
+from langslice.core.stack.part import Number, Part, Point, Whole, omitted
+
+if TYPE_CHECKING:
+    from langslice.core.stack.section import SectionRecord
+    from langslice.core.stack.stack import Stack
 
 
-class Endpoint(Part):
-    """Hold one end of a landmark pair as it was placed.
+class _Point(Part):
+    """An endpoint; its coordinates are finite numbers."""
 
-    *canonical_xy* is the point in native atlas-plane pixels for the atlas end,
-    fractions of the oriented section for the section end. *picture* is the
-    number of the picture it was placed on, *pixel_xy* where on it in picture
-    pixels, *registration_context* the placement (atlas plane) that picture was
-    drawn under, and *geometry* the panel the point was read on.
-    """
+    model_config = ConfigDict(allow_inf_nan=False)
 
-    canonical_xy: Point
+
+class PicturePoint(_Point):
+    """Pixel *x*, *y* of saved picture *picture*, from its whole image's top-left."""
+
     picture: Whole
-    pixel_xy: Point
-    registration_context: Object
-    geometry: Object
+    x: Number
+    y: Number
+
+
+class FilePoint(_Point):
+    """A section endpoint in the pixels of the section's image file."""
+
+    file_px: tuple[Number, Number]
+
+
+class AtlasPoint(_Point):
+    """An atlas endpoint in atlas micrometres; *off_plane_um* how far off the section's plane
+    it lay when written."""
+
+    atlas_um: tuple[Number, Number, Number]
+    off_plane_um: Number | None = omitted()
+
+
+AtlasEnd = PicturePoint | AtlasPoint
+SectionEnd = PicturePoint | FilePoint
+
+
+class PairPlane(Part):
+    """The atlas plane a pair's atlas endpoint was placed on."""
+
+    atlas: str
+    plane: Plane
+    position_mm: Number
+    angles: tuple[Number, Number]
+
+    @classmethod
+    def of(cls, state: Stack, section: SectionRecord) -> PairPlane:
+        """*section*'s atlas plane now."""
+        return cls(
+            atlas=state.atlas,
+            plane=state.plane,
+            position_mm=section.position_mm,
+            angles=section.angles,
+        )
 
 
 class Pair(Part):
-    """Hold one landmark pair.
-
-    Parameters
-    ----------
-    id
-        The pair's id (``L1``, ``L2``, ...).
-    atlas, section
-        The endpoints as placed; ``atlas_native_xy`` and ``section_fraction_xy``
-        hold them in native atlas-plane pixels and as fractions of the oriented
-        section.
-    plane
-        The atlas plane the pair was placed against (atlas, plane, position,
-        angles).
-    stale
-        Whether that plane is not the section's now.
-    """
+    """One landmark pair: its endpoints as given, where they land (*atlas_native_xy* in native
+    plane pixels, *section_fraction_xy* in fractions of the unrotated file) and its *plane*."""
 
     id: str
-    atlas: Endpoint
+    atlas: AtlasEnd
     atlas_native_xy: Point
-    section: Endpoint
+    section: SectionEnd
     section_fraction_xy: Point
-    plane: Object
-    stale: Flag
+    plane: PairPlane
 
 
 class Landmarks(Part):
-    """Hold a section's landmark pairs, in the order made, and the number the next pair takes."""
+    """A section's landmark pairs, in list order, and the number the next pair takes."""
 
     next_id: Whole = 1
     pairs: tuple[Pair, ...] = ()
+
+
+def stale(state: Stack, section: SectionRecord, pair: Pair) -> bool:
+    """Whether *pair* was placed against another atlas plane than *section*'s now."""
+    return pair.plane != PairPlane.of(state, section)

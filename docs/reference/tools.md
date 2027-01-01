@@ -6,9 +6,12 @@ reaches the agent as an instruction ([`facts`](settings.md#facts)), never as a
 tool taken away.
 
 The Python library (`job.TOOL(...)`) has every tool. The MCP server serves the
-three that read, `look`, `zoom` and `status`, beside `start_job` and
-`show_stack`; every write is made in a script. A refused call raises
-`RefusedError` in a script and answers with the refusal over MCP. The agent CLI
+two that read, `look` and `status`, beside `start_job` and
+`show_stack`; every write is made in a script. In a script a tool answers a
+typed reply (a frozen dataclass: `job.status().rows`, `job.look(...).pictures`)
+and a refused call raises `RefusedError`; over MCP the reply is JSON, and a
+refusal, or an argument the tool's schema does not take, answers
+`{"status": "error", "message": ...}`. The agent CLI
 (`langslice job`) runs no tool: the session that set a job up reads it with the
 library.
 
@@ -22,9 +25,7 @@ marking, the landmark pair and submitting.
 | Tool | Writes | Where |
 |---|---|---|
 | [`look`](#look) | no | MCP, library |
-| [`zoom`](#zoom) | no | MCP, library |
 | [`status`](#status) | no | MCP, library |
-| [`machine`](#machine) | no | library |
 | [`review_comments`](#review_comments) | no | library |
 | [`mark_damage`](#mark_damage) | yes | library |
 | [`submit`](#submit) | yes | library |
@@ -38,8 +39,8 @@ Nonlinear is `nonlinear` ([tasks](settings.md#tasks)).
 ## Which tools a run has
 
 Every run has every tool above, whatever its tasks. The door decides the
-rest: MCP serves only the tools that read, and `look`'s `sheet` argument
-exists only in the library, never for a model on MCP.
+rest: MCP serves only the tools that read, with the same arguments the library
+takes.
 
 ## Limits per call
 
@@ -78,14 +79,11 @@ A call over a limit is refused and nothing is done.
   pixels from its top-left corner. Picture size changes what is shown, never
   a fit or a stored transform. Image files are never modified. Every tool
   that can answer with a picture takes the same optional `resolution`, the
-  long edge in pixels (0, the default, is the job's size): `look`, `zoom`,
+  long edge in pixels (0, the default, is 1024 px): `look`,
   `mark_damage`, `landmark_triangulation`, every tool with a `view`
-  argument. It counts where the agent chooses the picture size (the job's
-  [`image_resolution`](settings.md#pictures) is `auto`); in a job of one
-  picture size the reply says under `resolution_note` that it was not used.
-  It is held for the call, so every picture the call draws takes it; a size
-  outside 128 px to the model's largest image is clamped and the reply says
-  so under `resolution_note`. A picture made of two panels (`mark_damage`,
+  argument. It is held for the call, so every picture the call draws takes it; a size
+  outside 128 px to the model's largest image is clamped and `look`'s reply
+  says so under `resolution_note`. A picture made of two panels (`mark_damage`,
   `set_landmarks`) draws each panel at that size. `resolution` applies to
   every mode: a section is never drawn past its source pixels, an atlas
   plane at most four times past its voxels. The footer of a picture drawn at other than canvas
@@ -95,7 +93,7 @@ A call over a limit is refused and nothing is done.
 - **Scale.** A section's scale comes from the supplied pixel size (one for
   the stack, or one per file) or the file's TIFF or OME tags, else from the
   section image's width mapped onto the atlas plane's width (reported as
-  `uncalibrated`). Positioning pictures and the paired opening tiles use the
+  `uncalibrated`). The paired opening tiles and `planes` use the
   same micrometres per pixel for section and atlas, so tissue can appear
   smaller than the atlas. The stored affine contributes its isotropic scale,
   `sqrt(abs(det))`. Each section thumbnail is the whole image and each atlas
@@ -110,15 +108,11 @@ A call over a limit is refused and nothing is done.
   scaled: the working pixels (20 µm in the adult mouse, 34 µm in the rat),
   so a rat section is fitted as a mouse section drawn smaller;
   `smoothness_um`; the edge channel's blur and the local-correlation
-  window; the outline and damage margins; the restricted neighbourhood and
-  its taper; the displacement and smallest-region limits of the
-  plausibility flags; and the positioning picture's smallest ruler margin
-  and span. A fit's reply reports its engine numbers at the job's
-  scale (`core/atlas/brain_size.py`).
+  window; the outline and damage margins; the displacement and
+  smallest-region limits of the plausibility flags. A fit's reply reports its engine numbers at the job's
+  scale (`brain_scale`, `core/atlas/atlas.py`).
 - **`view`.** Every tool that changes the registration returns a picture of
-  the result unless called with `view` false. A job with
-  [`force_view`](settings.md#pictures) does not offer `view`, so the
-  pictures always come.
+  the result unless called with `view` false.
 - **Saving.** Every write saves the state files of what it changed once, as
   the call ends: `stack.json` and each changed section's `section.json`.
 - **Calls side by side.** Calls the agent makes together run side by
@@ -138,18 +132,22 @@ Draws pictures of sections and the atlas. Writes nothing.
 
 | Argument | Default | What it does |
 |---|---|---|
-| `mode` | (required) | `section`: each section alone, as oriented. `atlas`: the atlas plane at each of `positions_mm`, or at each named section's own position and cutting angles. `overlay`: each section under its current registration with atlas borders on it. `positioning`: sections and atlas planes along the slicing axis, as ABBA lays them out, sections joined by a line to their position; at most 6 sections per picture. `planes`: one named section beside the atlas plane at each of `positions_mm` (at most 15), every tile at one scale with the section at its registered size, to choose a section's depth and angles by eye. |
+| `mode` | (required) | `section`: each section alone, as oriented. `atlas`: the atlas plane at each of `positions_mm`, or at each named section's own position and cutting angles. `overlay`: each section under its current registration with atlas borders on it. `planes`: one named section beside the atlas plane at each of `positions_mm` (at most 15), every tile at one scale with the section at its registered size, to choose a section's depth and angles by eye. |
 | `sections` | every section | Filenames. |
-| `positions_mm` | none | Atlas positions to draw (`atlas`, `positioning`, `planes`). |
+| `positions_mm` | none | Atlas positions to draw (`atlas`, `planes`). |
 | `images` | `preprocessed` | One [section image](#section-images) alone in gray, or up to 6 raw channels together, each in its own colour. |
-| `atlas_layers` | per mode | Atlas images (`template` and any other reference image the atlas ships) and `borders`. Default: borders in `overlay`, template in `atlas` and `positioning`. |
+| `atlas_layers` | per mode | Atlas images (`template` and any other reference image the atlas ships) and `borders`. Default: borders in `overlay`, template in `atlas`. |
 | `atlas_opacity` | 0.5 | How strongly an atlas image shows under the section in `overlay`. |
 | `warp` | `applied` | `applied` draws each section with its deformation, `none` with its linear placement only. |
 | `depth` | 6 | Atlas ontology depth whose region boundaries `borders` draws (0 is the root, as in BrainGlobe). |
-| `layers` | none | Layers left by scripts, or `["all"]`. |
-| `resolution` | 0 (job's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
-| `sheet` | false | Tile the pictures into sheets of up to 16. Library only. |
+| `resolution` | 0 (1024 px) | Long edge in pixels. |
 | `cutting_angles` | the stack's | `{"pitch_deg": number, "yaw_deg": number}`: draw `atlas` mode at `positions_mm`, or `planes` mode, at these angles instead of the stack's (the section's own in `planes`), writing nothing; either left out keeps the stack's. Refused for `atlas` with sections, and in the other modes. |
+| `zoom` | none | `[x0, y0, x1, y1]` pixels of the picture this call draws without it (same mode, section or position, `resolution`), from its top-left: that box drawn again at the picture's size. One section; in `atlas` mode one position. Not in `planes`. |
+| `region` | none | One atlas region on one `overlay` (a [region](#conventions-every-tool-uses), sides included): drawn at its whole extent with a small margin, only its border drawn. Give `zoom` or `region`, not both. |
+
+An argument the mode does not take (`atlas_layers` in `section`,
+`positions_mm` in `overlay`) is refused, the reply naming the arguments the
+mode takes.
 
 Atlas borders are drawn as cased lines: a black core with a white edge on
 light tissue, a white core with a black edge on dark tissue; the caption
@@ -162,14 +160,13 @@ next one `position.interval_um` further, clamped to the atlas
 ([settings](settings.md#position-settings)); a position supplied in
 `inputs.positions` replaces it. So every picture shows each section against
 the atlas at its position: the opening pairs each section with its atlas
-plane, and `positioning` joins every section to the ruler. A section still at
-its initial position is `position_source: "initial"` in `status`;
-`positions_mm` draws candidate atlas planes above the sections.
+plane. A section still at its initial position is `position_source: "initial"`
+in `status`.
 
 `look(mode="atlas", sections=[...])` draws one atlas picture per section, at
 that section's own position and cutting angles (captioned `atlas at 5.00 mm
-... (s0.png's cutting angles)`); `positions_mm` given with `sections` is
-refused unless it is the sections' own positions.
+... (s0.png's cutting angles)`); `positions_mm` or `cutting_angles` given
+with `sections` is refused.
 
 
 `images` with several raw channels draws each in its own colour with automatic
@@ -177,8 +174,8 @@ contrast per section: black at the background and full colour at the tissue's
 95th percentile on a dark background, the 1st and 99.5th percentiles on a
 light one. A colour file's `red`, `green` and `blue` drawn together are the
 file in its own colours, unstretched. There are no display settings. Every
-caption names the image drawn and what it is (a raw channel, or how the
-opening image was made).
+caption names the image drawn and what it is (a raw channel, or how
+`preprocessed` is made).
 
 `borders` draws the boundaries between regions at one `depth` of the atlas
 ontology; a highlighted region is outlined from the leaf annotation, whatever
@@ -188,64 +185,35 @@ white core with a black outline; the caption names it (`borders black,
 white-edged`). Faint context lines and thick highlighted regions keep the same
 arrangement.
 
-`sheet=True` (library) also tiles the pictures drawn into sheets
-of up to 16, each at most the viewer's largest picture: each tile is one
-picture as drawn, scaled down whole, under a header naming its number. The
-sheet is captioned with every tile's caption and saved as a picture of its own
-(mode `sheet`), whose recipe lists each tile's picture and box. Every picture
-is still saved and numbered; the reply's `pictures` lists
-the sheets with their tiles and `tiled` the pictures they tile.
-
 The `section` and `overlay` pictures of one call are drawn at once after the
 first, on threads: as many as the processor's cores (`LANGSLICE_CPU_CORES`
 sets the core count) and as fit in a quarter of the memory free when the call
 starts, counting 128 bytes for each pixel of a square of the picture's long
 edge. The pictures are the ones drawn in turn; a zoom's are drawn in turn.
 
-### `zoom`
-
-Draws a pixel box, or one atlas region, of an earlier picture again at the
-size of the picture, or at `resolution`. Writes nothing. A section or overlay picture is read
-again from the original image file, at the file's own resolution. A
-positioning picture is drawn from the working copies (the file reduced to at
-most 3072 pixels). Every zoom carries a dashed green grid labelled with the
-pixel numbers of the whole picture it was cut from; those numbers are the
-coordinates of a further zoom and of a landmark endpoint.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `box` | none | `[x0, y0, x1, y1]` pixels of the picture. |
-| `picture` | 0 (newest picture that is not a zoom) | The picture's number. |
-| `region` | none | One atlas region on an overlay: crops to it with a small margin and draws only its border. Give `box` or `region`, not both. |
-| `resolution` | 0 (the picture's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
-
-A zoom of a picture whose sections have changed since draws them as they
-were and says `stale`.
-
-
-**Details.** Without `picture`, the newest picture that is not a zoom is used.
-A zoom of a tall or narrow box is padded with black beside its picture and
-captioned below; the reply's `content_box` `[x0, y0, x1, y1]` is where the
-picture itself lies, and `covers` `[x0, y0, x1, y1]` is the part of the whole
-picture it shows. The grid's step is a round number from 1 to 5000 pixels
-that gives at most twelve lines along the longer side, labelled at every
-edge. `region` takes one acronym or numeric id, descendants included,
-optionally with a side, and uses the saved picture's placement, deformation
-and display settings; the region must occur in that plane. `zoom` on a sheet
-takes the box on the tile holding most of it and zooms that tile's own
-picture (the reply's `sheet` and `box`, the box in that picture's pixels);
-`region` is refused on a sheet, and a box over no tile is refused.
+**Zoom.** `zoom` and `region` draw part of one picture again, from the stack as
+it is now. A section or overlay zoom is read again from the original image
+file, at the file's own resolution where it can be read (else from the working
+copy); an atlas zoom is drawn up to four times past the atlas voxels. The zoomed
+picture's caption starts `zoom xN`, its magnification. Its saved recipe holds
+the window as `args.zoom`, `[x0, y0, x1, y1]` fractions of the unzoomed
+picture. A zoomed picture's own pixels are what `set_landmarks` endpoints on it
+name. `region` takes one acronym or numeric id, descendants included,
+optionally with a side; a region the overlay's plane does not hold is refused.
+A box with no area inside the picture is refused.
 
 ### Section images
 
 A section image is a grayscale picture of each section that `look` draws and
 every fit reads by name. **Raw** images are the planes of the image file
 (`red`, `green`, `blue` for a colour file, `gray`, or the channel names a host
-gives, else `ch1`, `ch2`, and so on), never edited. `preprocessed` is written
-for every section when the job is created, as
-`sections/<stem>/images/preprocessed.png`: the file as read, in gray, and the
-image every fit and `look` read by default. An image a script computes goes to
-a fit as an array or an `Image` (`register`'s `fixed`), not by name.
+gives, else `ch1`, `ch2`, and so on), never edited. `preprocessed` is the
+file as read, in gray (a colour file's luminance, else its first channel),
+computed from the working copy and never written, and is the image every fit
+and `look` read by default. An image a script computes goes to
+a fit as an array or an `Image` (`register`'s `fixed`), not by name; an
+`Image` is on the section's fixed image grid (a moving one on the plane's
+native pixels), and one on another grid is refused.
 
 `job.section(name).cell_density(channel, kernel_um=60)` draws one of the job's
 cell channels ([cell maps](settings.md#cell-maps)) as a density on the
@@ -259,9 +227,8 @@ the job lacks, or one with no file for the section, is refused.
 
 Every fit reply's `inputs.section_image` is `{name, kind, file, digest}` (for
 a raw channel, the section's image file and no digest); a fit's
-picture is drawn on that image. `status` lists the raw channels and
-`section_images`: `preprocessed` with how it was made, and `varies` with the
-sections where that differs. No image changes geometry: every image is held
+picture is drawn on that image. `status` lists the raw channels. No image
+changes geometry: every image is held
 at the working copy's size.
 
 The job statement says what the section images are and how `preprocessed` was
@@ -282,40 +249,22 @@ holds:
   quarter turn, transform, damaged regions and note,
   deformation and how it was made and the number of the registration it holds;
 - the cutting angles and the interval breaks;
-- the raw channels and the section images made;
-- what this run asks the agent to change.
+- the raw channels.
+
+Over MCP, while no section has been placed the rows are left out for one
+`note` saying so, and each row gives only what is not a default, its
+transform and deformation by kind.
 
 
 **Details.** Every status row (here, and the rows of the sections a write
 changed) gives the section's `transform`: its `kind`, the affine parameters (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
-`translate_x_mm`, `translate_y_mm`), its `pivot` and `mirrored`; and the
+`translate_x_mm`, `translate_y_mm`) and `mirrored`; and the
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with: the
 registration method's parameters and the inputs it was given). A section with landmark pairs carries `landmarks:
-{total, stale}` (`stale`: placed against an atlas plane the section has left), and `can_change` names
-the landmark tools. Replies give a transform's values under
+{total, stale}` (`stale`: placed against an atlas plane the section has left; null
+without pairs). Replies give a transform's values under
 `transform` everywhere.
-
-### `machine`
-
-What the computer is doing, for an agent that shares it with others: the
-newest sample of a monitor that runs in the background
-(`python -m langslice.runtime.monitor`, one per user, started by the first
-call, ending after 30 minutes without one; `~/.cache/langslice/monitor`, or
-`LANGSLICE_MONITOR_FOLDER`) and the minute-by-minute means of the last 15
-minutes. Writes nothing. No arguments.
-
-Every 5 s the monitor samples each GPU's use, memory and power (`nvidia-smi`),
-the processors' use, the memory and page file used, each fixed drive's free
-space, and the processes using the most memory or processor and every one
-holding a GPU: `pid`, `name`, `memory_gb`, `cpu_pct` (percent of one core), `on_gpu`, `gpu_gb` (None
-where the driver does not say, as Windows' does not), `job` (the job folder its
-working folder is in) and `command`. The reply has `now` (that sample),
-`per_minute` (`gpu_use_pct`, `gpu_memory_used_gb`, `cpu_pct`,
-`memory_used_gb`), `this_job` (the pids working in this job), `sampled_every_s`
-and `monitor` (`started now`, `running`). `LANGSLICE_MONITOR=off` starts no
-monitor and answers one sample taken in the caller.
-
 
 ### `review_comments`
 
@@ -331,7 +280,8 @@ section under its registration with the atlas borders, as the window showed
 it, every box outlined in yellow and labelled `#<id>`. The reply lists every
 comment: `id`, `section`, `comment` (the words), `box` (`[x0, y0, x1, y1]`
 fractions of the picture), `state`, and for an open one `picture` (its
-number, which `zoom` takes) and `box_px` (the box in that picture's pixels).
+number) and `box_px` (the box in that picture's pixels, which `look`'s
+`zoom` takes on that section's overlay).
 The session that set the job up reads them the same way
 (`langslice.open_job(FOLDER).review_comments()`, each picture's `path` in
 `pictures`), looks at the pictures and briefs a registration agent in its own
@@ -371,8 +321,8 @@ missing keeps the surrounding anatomy safe.
 
 ### `submit`
 
-Ends the run and writes the QuickNII and VisuAlign exports, `registration.json`
-and the scripts' layers. It writes no per-section maps (see `export_maps`) and
+Ends the run and writes the QuickNII and VisuAlign exports and
+`registration.json`. It writes no per-section maps (see `export_maps`) and
 refuses nothing: the registration is what the agent wrote.
 
 | Argument | What it does |
@@ -395,8 +345,7 @@ section's `cells_ccf.csv`; the reply's
 `cells_skipped` lists each section and channel whose cell file could not be read,
 or whose `cells_ccf.csv` could not be written, with the reason. The reply
 also gives `written`, `skipped` (each with its reason), `files` and
-`seconds`; with every section named skipped it is refused.
-The layers scripts left are copied to `exports/layers/`. See
+`seconds`; with every section named skipped it is refused. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
 
@@ -423,7 +372,7 @@ section endpoint `{"file_px": [x, y]}` in the pixels of the section's image
 file as stored, an atlas endpoint `{"atlas_um": [x, y, z]}` in atlas
 micrometres (the atlas's axis order), projected onto the section's atlas
 plane now, its distance off the plane listed as `off_plane_um`. They are
-saved as the same pairs a picture gives (picture 0), with the same bounds
+saved as pairs like those a picture gives, with the same bounds
 and off-atlas refusals, the nearest point inside given in atlas
 micrometres. A change of the
 section's position or cutting angles keeps the pairs and marks their atlas
@@ -432,10 +381,8 @@ endpoints stale.
 **Needs:** `landmark_triangulation` to apply the pairs.
 
 **Details.** Endpoints are x,y pixels of a numbered picture, from the top-left
-of the whole image, panel offsets included. On a zoom, x,y are the numbers its
-grid prints, so a number read off any grid works whether the call names the
-zoom or the whole picture; a point the zoom does not show is refused with the
-range it covers. An atlas endpoint outside the atlas is refused before
+of the whole image, panel offsets included; on a zoomed picture, its own
+pixels. An atlas endpoint outside the atlas is refused before
 anything is written, naming the pair and giving
 the nearest point 1.5 atlas pixels inside the outline. A generic atlas
 picture drawn by `positions_mm` has no section and cannot supply endpoints.
@@ -456,23 +403,20 @@ an earlier atlas plane says which picture to draw again, and
 the refusal says to resend with `view=false` or in calls of
 four.
 
-The `view` crop carries the atlas region borders as `look` draws them. A zoom
-of it is a saved-image crop and reports `redrawn=False`. Later section views
+The `view` crop carries the atlas region borders as `look` draws them. Later section views
 show open-centre circles, atlas views diamonds, and overlays both, with
 matching ids, outlined in white and black. Markers are drawn after
 compositing and never enter fit images; older pictures
-keep their original markers. Editing pairs, or marking damage, does not make
-an older picture `stale`; a change to the placement or the registration does.
-Appearance changes leave pairs valid; section endpoints are stored in the
+keep their original markers. Appearance changes leave pairs valid; section endpoints are stored in the
 original image's normalized frame and survive orientation changes, and
 linear transform changes keep both endpoints.
 
 The tool's description advises placing both endpoints of a pair on one
-overlay (or a zoom of it) where possible, the atlas point where a border is
+overlay (or a zoomed overlay) where possible, the atlas point where a border is
 drawn and the section point where that border belongs; after a warp, an
 overlay shows the section warped onto the fixed atlas and a point placed
-there is read through the warp. Endpoints are best read off a close zoom with
-grid lines 10 to 20 pixels apart. Pairs are spread over the outline and the
+there is read through the warp. Endpoints are best read off a close zoom.
+Pairs are spread over the outline and the
 internal anatomy (the midline, a ventricle, a fibre tract). An atlas region
 with no tissue on the section takes no pair (`mark_damage` records it); a
 region only partly present keeps its pairs on the part that is present;
@@ -491,8 +435,7 @@ triangles are applied, as VisuAlign applies them, and reported. The warp is
 composed onto the current deformation; a later application replaces the
 earlier landmark warp.
 
-Arguments: `section` (required), `view` (default true), and `resolution` when
-the job's `image_resolution` is `auto`.
+Arguments: `section` (required), `view` (default true) and `resolution`.
 
 **Needs:** the pairs `set_landmarks` writes.
 
@@ -511,13 +454,12 @@ zero-area source triangles are refused.
 A triangle whose atlas points wind the other way from its section points (a
 fold) is applied and the forward map is unchanged. Where target triangles
 overlap, the inverse takes the unfolded triangles first and then the folded
-ones, each in mesh order, so the result is deterministic. The reply reports
+ones, each in mesh order, so the result is deterministic. The result reports
 `folds`: `area_fraction` (the share of the frame covered by folded
-triangles), `pairs` (the ids at their corners), the first triangles with
-their pair ids, and `triangle_count`; the result picture outlines each folded
-triangle in magenta. It lists `built_from` and, since `displacement_mm` is the
-whole deformation now applied, `step_displacement_mm`, the change this
-application made (`displacement_note` says so).
+triangles) and `triangles` (each folded triangle's pair ids); the result
+picture outlines each folded triangle in magenta. It lists `built_from` and
+its `summary`: `displacement_mm` is the whole deformation now applied,
+`step_displacement_mm` the change this application made.
 
 The first application composes the landmark warp onto the current
 deformation. Later applications replace that landmark warp on the same

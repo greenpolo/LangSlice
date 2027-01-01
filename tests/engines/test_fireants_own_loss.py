@@ -1,6 +1,6 @@
-"""FireANTs' losses: one of FireANTs' own still leaves out what the masks
-exclude, and LangSlice's mutual information sees alignment whatever the
-images' ranges."""
+"""FireANTs' losses: LangSlice's mutual information aligns a section of 0..255 with an atlas image
+of 0..25666 (FireANTs' own divided both by 25666 and barely told aligned from shifted), and a loss
+of FireANTs' own still leaves out what the masks exclude."""
 
 from __future__ import annotations
 
@@ -8,117 +8,55 @@ import cv2
 import numpy as np
 import pytest
 
-from langslice.core.geometry.image import Image, homogeneous
-from langslice.core.geometry.registration import FixedGrid, RegistrationInputs
-from langslice.core.geometry.transforms import AffineTransform
+from langslice.core.geometry.image import Image
 from langslice.engines import FireantsSyNRegistration
-from langslice.engines.fireants import _batched, _channel_loss, import_fireants
-from langslice.engines.stain import EdgeChannel, ResampleToSpacing
-from tests.allen_slab import (
-    PIXELS_TO_PLANE,
-    SECTION_MM_PER_PX,
-    SMOOTH_FIELD,
-    AllenSlab,
-    placement,
-    render_section,
-)
+
+SPACING_MM = 0.05
+SHIFT_PX = 2
 
 
-def test_a_loss_of_fireants_own_sees_the_masked_pixels_as_zero() -> None:
-    torch = import_fireants()
-    image = np.full((6, 8, 1), 0.5, dtype=np.float32)
-    mask = np.zeros((6, 8), dtype=bool)
-    mask[:, :4] = True
-    grid = FixedGrid(
-        fixed=image,
-        moving=image,
-        fixed_mask=mask,
-        moving_mask=mask,
-        weights=(1.0,),
-        spacing=(0.1, 0.1),
-        origin=(0.0, 0.0),
-    )
-    ours = _batched(torch, grid, image, mask, "cpu")
-    theirs = _batched(torch, grid, image, mask, "cpu", mask_channel=False)
-    assert ours().shape[1] == 2
-    seen = theirs()[0, 0].cpu().numpy()
-    assert theirs().shape[1] == 1
-    assert np.allclose(seen[:, :4], 0.5)
-    assert np.allclose(seen[:, 4:], 0.0)
-
-
-def _information_loss(moving: np.ndarray, fixed: np.ndarray) -> float:
-    """LangSlice's mutual information term of *moving* against *fixed*, every
-    pixel compared."""
-    torch = import_fireants()
-    loss = _channel_loss(torch, [("mutual_information", 1.0)], 5)
-    mask = torch.ones((1, 1, *fixed.shape))
-    pred = torch.cat([torch.from_numpy(moving[None, None].astype(np.float32)), mask], 1)
-    target = torch.cat([torch.from_numpy(fixed[None, None].astype(np.float32)), mask], 1)
-    return float(loss(pred, target))
-
-
-def test_mutual_information_sees_alignment_when_the_images_have_different_ranges() -> None:
-    """A section of 0..255 beside an atlas image of 0..25666: FireANTs' own
-    loss divided both by 25666 and measured -0.0005 aligned, -0.00005 shifted."""
-    noise = np.random.default_rng(0).uniform(0.0, 1.0, (64, 64)).astype(np.float32)
+def pair(seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """A smooth 0..255 image and the same shifted right by :data:`SHIFT_PX`."""
+    noise = np.random.default_rng(seed).uniform(0.0, 1.0, (64, 64)).astype(np.float32)
     smooth = cv2.GaussianBlur(noise, (0, 0), 3.0)
     fixed = (smooth - smooth.min()) / (smooth.max() - smooth.min()) * 255.0
-    moving = 25666.0 * (1.0 - fixed / 255.0) ** 2
-    aligned = _information_loss(moving, fixed)
-    shifted = _information_loss(np.roll(moving, 9, axis=1), fixed)
-    assert aligned < -1.0
-    assert shifted - aligned > 1.0
-    assert _information_loss(moving / 25666.0, fixed / 255.0) == pytest.approx(aligned, abs=1e-4)
+    return fixed, np.roll(fixed, SHIFT_PX, axis=1)
 
 
-def _prepared() -> RegistrationInputs:
-    """The slab section and atlas plane resampled to 40 um, with an edge channel."""
-    atlas = AllenSlab()
-    drawn, _ = render_section(atlas, SMOOTH_FIELD(), seed=0)
-    planes = placement().on(atlas)
-    to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
-    on_um = homogeneous(to_um[:, :2], to_um[:, 2])
-    gray = np.asarray(drawn.convert("L"), dtype=np.float32)
-    step = SECTION_MM_PER_PX
-    initial = (
-        AffineTransform(on_um)
-        @ AffineTransform(PIXELS_TO_PLANE)
-        @ AffineTransform(np.diag([1.0 / step, 1.0 / step, 1.0]))
-    )
-    raw = RegistrationInputs(
-        fixed=Image.from_spacing(gray, (step, step)),
-        moving=Image(np.asarray(planes.sample("template")), on_um),
-        initial_transform=initial,
-        labels=Image(np.asarray(planes.sample("annotation")), on_um),
-    )
-    return EdgeChannel()(ResampleToSpacing(40.0)(raw))
+def moved_px(
+    method: FireantsSyNRegistration, fixed: np.ndarray, moving: np.ndarray, **slots: object
+) -> np.ndarray:
+    """Each fixed pixel's displacement under *method*'s fit, in pixels."""
+    image = Image.from_spacing(fixed, (SPACING_MM, SPACING_MM))
+    result = method.register(image, image.with_array(moving.astype(np.float32)), **slots)
+    points = image.index_to_physical(image.index_grid())
+    return (np.asarray(result.transform.transform_points(points)) - points) / SPACING_MM
 
 
-def _fit_with_noise_outside_the_masks(seed: int) -> np.ndarray:
-    inputs = _prepared()
-    rows, cols = inputs.fixed.shape[:2]
-    left_out = np.zeros((rows, cols), dtype=bool)
-    left_out[:, : cols // 4] = True
-    fixed_mask = ~left_out
-    moving_mask = ~left_out
-    fixed, moving = np.asarray(inputs.fixed.array), np.asarray(inputs.moving.array)
-    noise = np.random.default_rng(seed).uniform(0.0, 1.0, (2, *fixed.shape)).astype(np.float32)
-    method = FireantsSyNRegistration(iterations=(80, 50, 25), options={"loss_type": "mse"})
-    result = method.register(
-        inputs.fixed.with_array(np.where(fixed_mask[..., None], fixed, noise[0])),
-        inputs.moving.with_array(np.where(moving_mask[..., None], moving, noise[1])),
-        initial_transform=inputs.initial_transform,
-        fixed_mask=fixed_mask,
-        moving_mask=moving_mask,
-    )
-    step = result.transform
-    points = inputs.fixed.index_to_physical(inputs.fixed.index_grid())
-    return np.asarray(step.transform_points(points))
+def test_mutual_information_aligns_images_whatever_their_ranges() -> None:
+    fixed, moving = pair()
+    atlas = 25666.0 * (1.0 - moving / 255.0) ** 2
+    method = FireantsSyNRegistration(iterations=(10, 5), smoothness_um=150.0)
+    found = moved_px(method, fixed, atlas, metric="mutual_information")
+    assert np.median(found.reshape(-1, 2), axis=0) == pytest.approx([SHIFT_PX, 0.0], abs=0.3)
 
 
-@pytest.mark.slow
 def test_pixels_outside_the_masks_cannot_change_a_fit_with_a_loss_of_fireants_own() -> None:
-    first = _fit_with_noise_outside_the_masks(1)
-    second = _fit_with_noise_outside_the_masks(2)
-    assert np.allclose(first, second, atol=1e-6)
+    fixed, moving = pair()
+    kept = np.ones(fixed.shape, dtype=bool)
+    kept[:, : fixed.shape[1] // 4] = False
+    method = FireantsSyNRegistration(iterations=(80, 50, 25), options={"loss_type": "mse"})
+    fits = []
+    for seed in (1, 2):
+        noise = np.random.default_rng(seed).uniform(0.0, 255.0, (2, *fixed.shape))
+        fits.append(
+            moved_px(
+                method,
+                np.where(kept, fixed, noise[0]).astype(np.float32),
+                np.where(kept, moving, noise[1]),
+                fixed_mask=kept,
+                moving_mask=kept,
+            )
+        )
+    assert np.allclose(fits[0], fits[1], atol=1e-4)
+    assert np.abs(fits[0]).max() > 0.5

@@ -1,44 +1,44 @@
-"""A section's references to its files: made images and layers.
-
-Each names a file under the job folder by its path relative to it. The
-files are never deleted.
-"""
+"""A section's made images: each a file under the job folder (never deleted) and how it was
+made."""
 
 from __future__ import annotations
 
-from langslice.core.stack.part import Object, Part
+from typing import Annotated, Literal
+
+from pydantic import Field, JsonValue
+
+from langslice.core.stack.part import Part
+
+
+class RecipeSource(Part):
+    """Made by ``look``'s image recipe, which it holds."""
+
+    made_by: Literal["recipe"] = "recipe"
+    recipe: dict[str, JsonValue]
+
+
+class ScriptSource(Part):
+    """Made by a script, with its note."""
+
+    made_by: Literal["script"] = "script"
+    note: str = ""
+
+
+class OpeningSource(Part):
+    """Made when the job opened, with how it was looked at."""
+
+    made_by: Literal["opening"] = "opening"
+    look: JsonValue = None
+
+
+ImageSource = Annotated[RecipeSource | ScriptSource | OpeningSource, Field(discriminator="made_by")]
 
 
 class ImageRef(Part):
-    """Hold a made section image.
+    """A made image: how (*source*), its *file* relative to the job folder, its pixels'
+    *digest* and when it was *made* (ISO 8601)."""
 
-    *source* is how it was made: ``{"recipe": ...}``, ``{"script": note}`` or
-    ``{"opening": ...}``; *file* the image file; *digest* the digest of its
-    pixels; *made* when, as ISO 8601 text.
-    """
-
-    source: Object
+    source: ImageSource
     file: str
     digest: str
     made: str
-
-
-class LayerRef(Part):
-    """Hold a layer a script left on a section.
-
-    *id* is ``<tool>/<number>``, unique in the job; *name* is replaced by a
-    newer layer of the same name; *kind* is ``points``, ``lines``, ``labels``,
-    ``scalar`` or ``picture``; *frame* is the frame its coordinates are in;
-    *file* is the layer file relative to the job folder; *tool*, *call* and
-    *created* say who made it (``script``), the call that did and when (ISO
-    8601 text).
-    """
-
-    id: str
-    name: str
-    kind: str
-    frame: str
-    file: str
-    tool: str
-    call: str
-    created: str

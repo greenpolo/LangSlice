@@ -20,9 +20,9 @@ from langslice.job.project import (
     Project,
     add_images,
     assign,
+    edited,
     new_project,
     read_project,
-    set_project,
     write_project,
 )
 
@@ -126,7 +126,8 @@ def test_only_what_the_agent_wrote_is_marked(tmp_path: Path) -> None:
     watch.read()
     watch.write(edit({"op": "settings", "settings": {"instructions": "mine"}}))
     assert watch.view()["marks"] == []
-    write_project(where, assign(set_project(read_project(where), thickness_um=40), "B", "agent-2"))
+    thick = edited(read_project(where), {"op": "settings", "settings": {"thickness_um": 40}})
+    write_project(where, assign(thick, "B", "agent-2"))
     marks = {(mark["kind"], mark["name"]) for mark in watch.view()["marks"]}
     assert marks == {("project", "thickness_um"), ("agent", "agent-2")}
 

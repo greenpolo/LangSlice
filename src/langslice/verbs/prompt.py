@@ -1,0 +1,585 @@
+"""The launch prompt of a registering agent, and the reviewers' prompts. Each tool is
+described once, by its own description; the prompt names no atlas region and no absolute
+position, so it runs against every BrainGlobe atlas, and never changes the user's words."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from langslice.core.atlas.atlas import AUGMENTED_ATLAS, BORROWED_NISSL, NISSL
+from langslice.core.failures import IMAGE_FAILURES
+from langslice.core.pictures.requests import BORDERS, MIN_RESOLUTION, available_atlas_channels
+from langslice.core.stack.section import INITIAL
+from langslice.core.stack.stack import Stack
+from langslice.core.stack.status import status_text
+from langslice.core.workspace import Workspace
+from langslice.job.review import read_comments, revised
+from langslice.job.settings.spec import JobSpec
+
+if TYPE_CHECKING:
+    from langslice.verbs.handle import JobHandle
+
+Channels = list[str] | dict[str, list[str]]
+
+STATEMENT = """\
+{opening}
+
+{goal}
+
+Your job{each}: {job}.
+
+How to work:
+{method}
+
+Run facts{of_every}:
+{facts}"""
+
+ONE_BRAIN = (
+    "You are an expert neuroanatomist registering {count} {plane} histology "
+    "sections of one brain to the {atlas} atlas ({species})."
+)
+SEVERAL_BRAINS = (
+    "You are an expert neuroanatomist registering {count} brains, each a stack of "
+    "histology sections cut from one brain, to their BrainGlobe atlases: {names}."
+)
+FOR_EACH_BRAIN = ", for each brain"
+OF_EVERY_BRAIN = " of every brain"
+BRAIN_FACTS = "Brain {name}: {count} {plane} sections, to the {atlas} atlas ({species}).{own}"
+
+GOAL = (
+    "The goal is that every visible structure of each section lies on its region in the atlas: "
+    "the section's outline on the atlas outline, and every distinct internal structure (cell "
+    "layers, fibre tracts, ventricles, dense nuclei) on its own atlas region. A person judges "
+    "the work by exactly that, looking at the atlas borders drawn over each section."
+)
+
+JOB_POSITIONS_AND_ANGLES = (
+    "place each section along the slicing axis and give the sections their cutting "
+    "angles (one plane for the stack, or one per block where the brain was cut in parts)"
+)
+JOB_TRANSFORM_AND_ORIENTATION = (
+    "align each section in plane, turning or mirroring any section that is turned or mirrored"
+)
+JOB_SOME_DEFORMATIONS = "warp a section onto the atlas where that improves on its linear alignment"
+JOB_REVIEW = "review the stack"
+
+LOOK = (
+    "- Judge a registration by eye, as people do: zoom in on the distinct internal structures "
+    "and align them with their atlas borders. Overlap and similarity scores (Dice, IoU, image "
+    "correlation) can rate a wrong registration as good (Rohlfing 2012, IEEE Transactions on "
+    "Medical Imaging 31:153)."
+)
+ENOUGH = (
+    "- Stop refining a section once its visible structures lie on their atlas regions: a change "
+    "the pictures do not show is not worth its time."
+)
+WRONG_PLANE = (
+    "- A distinct structure that the section shows and the atlas at its place does not (or the "
+    "reverse) means its position or cutting angle is wrong."
+)
+BEFORE_FITTING = (
+    " Fix that before fitting: a fit cannot repair a wrong plane, and changing the plane later "
+    "clears the section's deformation."
+)
+READ_BY_EYE = (
+    "- Read depths by eye. A search scores how much a section looks like the atlas image, so it "
+    "places only sections imaged like that image: against Allen's two-photon template, 86 to "
+    "97% of two-photon sections scored best within 300 um of their true depth, but 9 to 79% of "
+    "curator-placed stained sections (DAB, DAPI) did, a whole search shifted the stack by up to "
+    "0.3 mm, and reading by eye placed them as well (December 2026 tests). Pin key sections "
+    "where structures appear, vanish or change shape, along the whole stack (the middle as well "
+    "as the ends), and place the rest by section number: an evenly cut series falls near one "
+    "line, a step about twice its neighbours' marks a missing section, and a section whose "
+    "anatomy disagrees with the line is a key section itself. The ends and the hardest sections "
+    "are where a line goes wrong."
+)
+ANGLES_BY_EYE = (
+    "- Read the cutting angles from the anatomy too: a tilted section meets different depths in "
+    "different parts (top against bottom for pitch, left against right for yaw). On stained "
+    "sections a 3-degree tilt moved a search's score an eighth as much as on two-photon "
+    "sections, and some scored the tilt above the true angles (December 2026 tests): keep no "
+    "searched angle the pictures do not show. With one hemisphere in view, yaw trades against "
+    "depth."
+)
+TURNED = (
+    "- Find a turned or mirrored section beside a neighbour already right: comparing with "
+    "neighbours is more reliable than a search over every orientation. A mirrored section fits "
+    "at the stack's yaw with the sign reversed."
+)
+DAMAGE = (
+    "- A fit compares the section with the whole atlas, so a large lost part (a hemisphere, "
+    "torn-away cortex) pulls fits and searches: an affine shrinks the atlas onto what is left "
+    "and drags the surviving tissue into the gap. `mark_damage` the lost regions before the "
+    "first fit: every fit made after marking leaves them out, but marking does not undo a "
+    "pulled fit. A fit of your own takes `langslice.damage_mask(section)`. A coarse mark (a "
+    "whole region on one side) does as well as the lost subregions, small losses (a frayed "
+    "edge, a nick) move no fit, and marking a region that is mostly there makes the fit worse. "
+    "A moved but intact piece, a tear or a hole is no loss: marking it throws away tissue that "
+    "can still be placed."
+)
+LANDMARKS = (
+    "- Where a warp leaves one structure beside its outline, or a flap of tissue drooping, "
+    "`set_landmarks` with anchors (pairs whose two ends are one point) on the tissue around it, "
+    "then `landmark_triangulation`, moves that tissue alone, often where whole-section warps, "
+    "B-splines included, cannot."
+)
+PIECES = (
+    "- A piece of tissue that came off whole (a cut-off cerebellum, a drifted hippocampus) can "
+    "be fitted on its own against its own regions and joined back with "
+    "`section.pieces_deformation` (the job folder's AGENTS.md ends with the example)."
+)
+NARRATE = (
+    "- Before each step, write one plain sentence on what you are about to do, to which "
+    "sections and why, without tool names: a scientist who does not know the tools follows "
+    "the run by these sentences."
+)
+
+PLANE_AXIS_LABEL = {"coronal": "AP", "sagittal": "ML", "horizontal": "DV"}
+RANGE = (
+    "- Positions are {axis} millimetres along the slicing axis, {low:.2f} to {high:.2f}: "
+    "{low:.2f} is the {low_end} edge of the atlas, and positions increase toward {high_end}."
+)
+INTERVAL = "- Section interval: {interval:.3f} mm centre to centre{thickness}."
+THICKNESS = ", sections {:.3f} mm thick"
+THICKNESS_ONLY = "- Section thickness: {:.3f} mm."
+STACK_ANGLES = "- Cutting angles: pitch {pitch:.2f} deg, yaw {yaw:.2f} deg, as supplied."
+STARTING_ANGLES = (
+    "- Cutting angles: pitch {pitch:.2f} deg, yaw {yaw:.2f} deg, a starting setting, not a "
+    "measurement of this brain."
+)
+MIXED_ANGLES = (
+    "- Cutting angles differ between sections, as supplied; each status row carries its own "
+    "cutting_angles_deg. Writing angles sets one for every section; a registration made at a "
+    "candidate plane gives its section its own."
+)
+ALL_INITIAL = (
+    "- The starting positions are placeholders, spaced evenly in filename order, not estimates "
+    "of where the sections are."
+)
+INITIAL_POSITIONS = (
+    "- {initial} of {count} sections are still at their placeholder starting position "
+    "(position_source `initial` in status)."
+)
+SET_POSITIONS = "- Every section's position was supplied or written."
+DAMAGED = "- Sections with marked damage regions: {sections}."
+NOTED = (
+    "- The user noted damage on these sections (damage_note in status; no regions are marked "
+    "from it): {sections}."
+)
+POSITIONS_GIVEN = (
+    "- The positions were given with the job and placing the sections is not asked: keep them, "
+    "since the person's own work rests on them. If a section's anatomy clearly does not match "
+    "its place, say so in your summary rather than move it."
+)
+TRANSFORMS_GIVEN = (
+    "- The linear transforms, orientation included, were given with the job and aligning is "
+    "not asked: keep them, since the warps are meant to start from them. If one is clearly "
+    "wrong, say so in your summary."
+)
+ORIENTATION_GIVEN = (
+    "- The orientation was given with the job and aligning is not asked: keep it, and say so in "
+    "your summary if a section is clearly turned or mirrored."
+)
+CANVAS = (
+    "- Sections are drawn at their physical size from their pixel size (scale 1.0); a reply "
+    "says so when a section has none."
+)
+CHANNELS_SHARED = "- Raw channels of every section's file: {names}."
+CHANNELS_PER_SECTION = "- Raw channels of each section's file: {names}."
+PREPROCESSED_FACT = (
+    "- The default section image `preprocessed` is the file as read, in gray, unenhanced."
+)
+CELLS = (
+    "- Cell maps from the user (segmented cells, by channel): {named}. A channel's density shows "
+    "where cells are dense whatever the stain; a marker's outlines the region its cells fill, "
+    "and only that. `job.section(name).cell_density(channel, kernel_um=60)` draws one on the "
+    "section's fixed image grid, for a section with no useful stain or a marker as a landmark; "
+    "a fit takes it as its fixed image (`langslice.register`'s fixed, or section_image of "
+    "`langslice.engines.spomialign`), alone or stacked beside a stain (channels last). "
+    "export_maps writes each channel's cells with their atlas region (cells_ccf.csv)."
+)
+ATLAS_IMAGES = "- Atlas images: {images}."
+DEFAULT_NISSL = (
+    " In a fit, the moving image `{nissl}` (the default) means `{image}` here; it is not a "
+    "section image."
+)
+PICTURE_SIZE = (
+    "- Picture size is yours to choose: `resolution`, {low} to {high} pixels on the long edge. "
+    "A picture twice as wide shows finer anatomy and costs about four times the context."
+)
+BORROWED = (
+    "- `{borrowed}`: the Nissl template of {atlas} (the Blue Brain averaged Nissl, registered to "
+    "the CCFv3 annotation), resampled onto this atlas's grid."
+)
+
+SCRIPTS = "Scripts:"
+SCRIPT_PYTHON = (
+    "- You also have a shell and file tools: use any code or package you judge best. The job's "
+    'own Python is `"{python}"`.'
+)
+SCRIPT_LIBRARY = (
+    '- `langslice.open_job(r"{brain}")` opens a job in a script. `help(langslice)` says where '
+    "to find every class and function a script uses (the fits, the other engines, masks and "
+    "pieces), and `help(name)` gives a name's arguments; `{brain_card}` ends with worked "
+    "examples. `{engines_doc}` says what each engine is built for, what its paper and "
+    "LangSlice's tests found it does well and badly, and how long it takes. The engines are "
+    "optional: a fit you write yourself, in torch or any other package, is as much a route, "
+    "and the atlas planes and the sampler are there for it."
+)
+SCRIPT_OWN_LIBRARY = (
+    "- The library in `{library}` was built and extended by agents doing this same task before "
+    "you. It is yours to read, use and change where it falls short: your edits apply to your "
+    "next import and your next fit, and stay with you. The shared GPU queue, the window and how "
+    "results are saved are not part of it."
+)
+SCRIPT_WRITES = (
+    "- `job.section(name)` makes your result for a section as a registration (`placed_at`, "
+    "`transform_from`, `deformation_from`) and `job.write([registration, ...])` writes it: only "
+    "what is written counts, and the tools and your scripts see each other's writes."
+)
+SCRIPT_PICTURES = (
+    "- A script's pictures are files (`job.pictures.show` saves one): open them to see them."
+)
+SCRIPT_OPEN = (
+    "- Nothing masks or preprocesses unless you ask, and each step is a call of its own: when "
+    "one fails, change that step, not the pipeline."
+)
+SCRIPT_WAIT = (
+    "- Run a long script in your shell's background mode and keep reading sections; an engine "
+    "call over several sections prints a line as each one ends."
+)
+SCRIPT_MACHINE = (
+    "- This computer has {machine}. LangSlice's engines run in one service the machine's agents "
+    "share, up to {slots} fits on the GPU at once: one call over many sections costs less than "
+    "many calls. Wrap torch work of your own in `with langslice.gpu_turn(device):`. Elastix "
+    "runs on the CPU and is quick; FireANTs and SPOmiAlign run on torch and take many times "
+    "longer without a GPU."
+)
+SCRIPT_FILES = (
+    "- Keep your scripts in `{scripts}` and your other files in `{scratch}`; `{card}` describes "
+    "the job folder's files."
+)
+SCRIPT_BRAINS = (
+    "- Each brain is a job of its own: a script opens it with "
+    '`langslice.open_job(r"<its folder>")`, and an engine call fits one brain\'s sections. A '
+    "script written for one brain runs on the next with that brain's own readings: read each "
+    "brain's key sections, cutting angles and damage from its own sections, since each was cut, "
+    "mounted and stained on its own. Read a brain's opening pages when you start on it (pictures "
+    "of brains you have not reached crowd your context), and keep what you learn about each in "
+    "a note in `{scratch}`: when your context is compacted, files stay and details go. Submit "
+    "each brain when it is done; the work is done when every brain is submitted."
+)
+SCRIPT_AGENT_FILES = (
+    "- Keep your scripts in `{scripts}` and your other files in `{scratch}`, shared by all your "
+    "brains; each brain's folder holds its job files (its AGENTS.md describes them)."
+)
+
+ONE_ROLE = 'Register the brain {name} in {folder}. Call start_job(image_folder="{folder}") first.'
+BRAINS_ROLE = (
+    "Register the brains of project {project} given to you: {listed}. Open each first with "
+    'start_job(image_folder="<its folder>").'
+)
+OPENING_BRAIN = (
+    'Opening pictures of {name}: show_stack(brain="{name}", page=1) and the pages after it that '
+    "start_job names."
+)
+MCP_SERVED = (
+    'Your MCP tools are {served}; pass brain="<name>" to every one but start_job. Every other '
+    "tool named here is a method of a brain's job in your scripts (`job.TOOL(...)`, the same "
+    "arguments; `help(job.TOOL)` describes each)."
+)
+BRAIN_NOTES = "About {name}: {notes}"
+PERSON_INSTRUCTIONS = "The person's instructions:"
+REVIEW_OPEN = (
+    "A person reviewed the registration of {name} in the LangSlice window and left {comments} "
+    "on {sections}. `job.review_comments()` in a script shows each with the box it marks; work "
+    "on them first."
+)
+BRAIN_STATUS = "Brain {name} as it stands:"
+STATUS_TABLE = (
+    "Status table (filename, position, '(initial)' for a position still at the job's initial "
+    "spacing, spacing to the next section, flags):\n{table}\n\nRecent run notes:\n{notes}"
+)
+NO_RUN_NOTES = "- (none)"
+RECENT_NOTES = 12
+
+CRITIQUE = (
+    "Review the registration of the brain {name}, which another agent made with LangSlice. "
+    "You did not make it, and you change nothing: you only look and report.\n\n"
+    'Call start_job(image_folder="{folder}") first; pass brain="{name}" to every other '
+    "tool. status lists the sections and what each holds, show_stack pages show the whole "
+    'stack, look(mode="overlay") draws sections with the atlas borders over them, and look\'s '
+    "zoom looks closer at a part of one.\n\n"
+    "Look at every section as a picky neuroanatomist would. Judge by eye, by how well visibly "
+    "distinct structures (the tissue outline, ventricles, fibre tracts, layers, nuclei) lie on "
+    "their atlas regions: overlap and similarity scores such as Dice, IoU or image correlation "
+    "are poor stand-ins for accuracy (Rohlfing 2012, IEEE Transactions on Medical Imaging "
+    "31:153).\n\n"
+    "Answer with the problems, worst first, at most five. For each: the sections it touches, "
+    "what is wrong in anatomical terms (structures the section shows and the atlas at its "
+    "place does not, cutting angles the anatomy contradicts, borders off the tissue, a warp "
+    "that bends tissue it should not), and what a fix would change. Then say in a line what "
+    "is right, and what you could not judge. If nothing is worth fixing, say so."
+)
+JUDGE = (
+    "Pick the better registration of each section below. Each section is drawn twice, as A "
+    "and B, the same way: the section with the atlas borders over it. You do not know how "
+    "either was made, and nothing else tells you. Judge by eye, by how well visibly distinct "
+    "structures (the tissue outline, ventricles, fibre tracts, layers, nuclei) lie on their "
+    "atlas regions. Open both pictures of a section before you judge it.\n\n"
+    "{pairs}\n\n"
+    "Answer one line per section: its name, A or B, and one sentence on why. Write `same` "
+    "when neither is better."
+)
+
+
+@dataclass(frozen=True)
+class Brain:
+    """One brain of a launch: its name, the folder ``start_job`` names, its job and notes."""
+
+    name: str
+    start_folder: str
+    handle: JobHandle
+    notes: str = ""
+
+
+def raw_channels(workspace: Workspace, state: Stack) -> Channels:
+    """The sections' raw channel names: one list when every section shares it, else each
+    section's by filename (a section whose file does not read is left out)."""
+    named: dict[str, list[str]] = {}
+    for section in state.in_order():
+        try:
+            named[section.id] = list(workspace.channel_names(section.id))
+        except IMAGE_FAILURES:
+            continue
+    distinct = {tuple(names) for names in named.values()}
+    return list(next(iter(distinct))) if len(distinct) == 1 else named
+
+
+def untouched(state: Stack) -> bool:
+    """Whether no section has been placed, aligned or marked and no run note added."""
+    return all(note.startswith("ingest:") for note in state.notes) and all(
+        section.position_source == INITIAL
+        and section.transform is None
+        and section.deformation is None
+        and not section.damaged_regions
+        for section in state.in_order()
+    )
+
+
+def method(spec: JobSpec) -> list[str]:
+    """The working principles that stand for the tasks *spec* asks."""
+    fits = spec.has("transform") or spec.has("nonlinear")
+    lines = [LOOK, ENOUGH]
+    if spec.has("position"):
+        lines += [WRONG_PLANE + (BEFORE_FITTING if fits else ""), READ_BY_EYE, ANGLES_BY_EYE]
+    if spec.has("transform"):
+        lines.append(TURNED)
+    lines += [DAMAGE, LANDMARKS]
+    if spec.has("nonlinear"):
+        lines.append(PIECES)
+    return [*lines, NARRATE]
+
+
+def _stack_facts(brain: Brain) -> list[str]:
+    """The facts of one brain's stack: its range, spacing, angles, positions and what was
+    given."""
+    job, workspace = brain.handle.job, brain.handle.workspace
+    spec, state = job.spec, job.state
+    low, high = workspace.position_range
+    low_end, high_end = workspace.axis_ends
+    axis = PLANE_AXIS_LABEL.get(state.plane, "AP")
+    facts = [RANGE.format(axis=axis, low=low, high=high, low_end=low_end, high_end=high_end)]
+    if spec.interval_mm is not None:
+        thickness = "" if spec.thickness_mm is None else THICKNESS.format(spec.thickness_mm)
+        facts.append(INTERVAL.format(interval=spec.interval_mm, thickness=thickness))
+    elif spec.thickness_mm is not None:
+        facts.append(THICKNESS_ONLY.format(spec.thickness_mm))
+    pitch, yaw = state.stack_angles
+    angles = STACK_ANGLES if spec.inputs.angles is not None else STARTING_ANGLES
+    facts.append(MIXED_ANGLES if state.mixed_angles else angles.format(pitch=pitch, yaw=yaw))
+    ordered = state.in_order()
+    initial = [s for s in ordered if s.position_source == INITIAL]
+    if len(initial) == len(ordered):
+        facts.append(ALL_INITIAL)
+    else:
+        count = INITIAL_POSITIONS.format(initial=len(initial), count=len(ordered))
+        facts.append(count if initial else SET_POSITIONS)
+    if damaged := [s.id for s in ordered if s.damaged]:
+        facts.append(DAMAGED.format(sections=", ".join(damaged)))
+    if noted := [s.id for s in ordered if s.id in (spec.inputs.damaged or {})]:
+        facts.append(NOTED.format(sections=", ".join(noted)))
+    if not spec.has("position"):
+        facts.append(POSITIONS_GIVEN)
+    if not spec.has("transform"):
+        facts.append(TRANSFORMS_GIVEN if spec.has("nonlinear") else ORIENTATION_GIVEN)
+    return [*facts, *([CANVAS] if spec.has("transform") else [])]
+
+
+def _image_facts(brain: Brain) -> list[str]:
+    """The facts of one brain's images: the person's facts, channels, cells, atlas images and
+    picture size."""
+    job, workspace = brain.handle.job, brain.handle.workspace
+    facts = [f"- {fact.strip()}" for fact in job.spec.facts if fact.strip()]
+    channels = raw_channels(workspace, job.state)
+    if isinstance(channels, list) and channels:
+        facts.append(CHANNELS_SHARED.format(names=", ".join(channels)))
+    elif isinstance(channels, dict) and channels:
+        listed = "; ".join(f"{name}: {', '.join(names)}" for name, names in channels.items())
+        facts.append(CHANNELS_PER_SECTION.format(names=listed))
+    facts.append(PREPROCESSED_FACT)
+    if cells := job.spec.image_settings().cell_channels:
+        named = "; ".join(f"`{c.name}`" + (f" ({c.marker})" if c.marker else "") for c in cells)
+        facts.append(CELLS.format(named=named))
+    atlas_channels = available_atlas_channels(workspace)
+    if images := [name for name in atlas_channels if name not in (BORDERS, NISSL)]:
+        line = ATLAS_IMAGES.format(images=", ".join(images))
+        if nissl := workspace.atlas.nissl:
+            line += DEFAULT_NISSL.format(nissl=NISSL, image=nissl)
+        facts.append(line)
+    facts.append(PICTURE_SIZE.format(low=MIN_RESOLUTION, high=brain.handle.run.max_view_edge))
+    if BORROWED_NISSL in atlas_channels:
+        facts.append(BORROWED.format(borrowed=BORROWED_NISSL, atlas=AUGMENTED_ATLAS))
+    return facts
+
+
+def _opening(brain: Brain, words: str, **more: str) -> str:
+    state = brain.handle.job.state
+    return words.format(
+        count=len(state.slices),
+        plane=state.plane,
+        atlas=state.atlas,
+        species=brain.handle.workspace.species,
+        **more,
+    )
+
+
+def statement(brains: Sequence[Brain]) -> str:
+    """The job statement of a run over one brain or several: what to do and how (from the first
+    brain's settings: a project asks every brain for the same steps), the facts every brain
+    shares, once, then each brain's own."""
+    spec = brains[0].handle.job.spec
+    each = [[*_stack_facts(brain), *_image_facts(brain)] for brain in brains]
+    shared = [line for line in each[0] if all(line in held for held in each)]
+    several = len(brains) > 1
+    asked = [
+        words
+        for task, words in (
+            ("position", JOB_POSITIONS_AND_ANGLES),
+            ("transform", JOB_TRANSFORM_AND_ORIENTATION),
+            ("nonlinear", JOB_SOME_DEFORMATIONS),
+        )
+        if spec.has(task)
+    ]
+    names = ", ".join(brain.name for brain in brains)
+    opening = SEVERAL_BRAINS.format(count=len(brains), names=names)
+    parts = [
+        STATEMENT.format(
+            opening=opening if several else _opening(brains[0], ONE_BRAIN),
+            goal=GOAL,
+            each=FOR_EACH_BRAIN if several else "",
+            job="; ".join(asked) or JOB_REVIEW,
+            method="\n".join(method(spec)),
+            of_every=OF_EVERY_BRAIN if several else "",
+            facts="\n".join(shared),
+        )
+    ]
+    if several:
+        for brain, shown in zip(brains, each, strict=True):
+            own = "".join(f"\n{line}" for line in shown if line not in shared)
+            parts.append(_opening(brain, BRAIN_FACTS, name=brain.name, own=own))
+    return "\n\n".join(parts)
+
+
+def folder_slots(own: str | Path, brain: str | Path) -> dict[str, str]:
+    """The path slots of the paragraph on scripts: ``brain`` a brain's job folder, its
+    ``brain_card`` and ``engines_doc``, and the agent's own ``scripts``, ``scratch`` and
+    ``card``."""
+    folder = Path(own)
+    return {
+        "brain": str(brain),
+        "brain_card": str(Path(brain) / "AGENTS.md"),
+        "engines_doc": str(Path(brain) / "ENGINES.md"),
+        "scripts": str(folder / "scripts"),
+        "scratch": str(folder / "scratch"),
+        "card": str(folder / "AGENTS.md"),
+    }
+
+
+def scripting(*, several: bool, library: bool = False) -> str:
+    """The paragraph on scripts, its slots open: :func:`folder_slots`' and ``python``,
+    ``machine``, ``slots``, and ``library`` with *library*."""
+    return "\n".join(
+        (
+            SCRIPTS,
+            SCRIPT_PYTHON,
+            SCRIPT_LIBRARY,
+            *((SCRIPT_OWN_LIBRARY,) if library else ()),
+            *((SCRIPT_BRAINS,) if several else ()),
+            SCRIPT_WRITES,
+            SCRIPT_PICTURES,
+            SCRIPT_OPEN,
+            SCRIPT_WAIT,
+            SCRIPT_MACHINE,
+            SCRIPT_AGENT_FILES if several else SCRIPT_FILES,
+        )
+    )
+
+
+def _brain_lines(brain: Brain) -> list[str]:
+    """One brain's opening, notes, open review comments and, once worked on, status."""
+    job = brain.handle.job
+    lines = [OPENING_BRAIN.format(name=brain.name)]
+    if brain.notes.strip():
+        lines.append(BRAIN_NOTES.format(name=brain.name, notes=brain.notes))
+    if still_open := [c for c in read_comments(job.layout) if not revised(c, job.state)]:
+        sections = list(dict.fromkeys(c.section for c in still_open))
+        count = "a comment" if len(still_open) == 1 else f"{len(still_open)} comments"
+        named = ", ".join(sections) if len(sections) <= 3 else f"{len(sections)} sections"
+        lines.append(REVIEW_OPEN.format(name=brain.name, comments=count, sections=named))
+    if untouched(job.state):
+        return lines
+    recent = [f"- {note}" for note in job.state.notes[-RECENT_NOTES:]]
+    table = STATUS_TABLE.format(
+        table=status_text(job.state), notes="\n".join(recent) or NO_RUN_NOTES
+    )
+    return [*lines, BRAIN_STATUS.format(name=brain.name), table, ""]
+
+
+def launch_text(
+    brains: Sequence[Brain],
+    *,
+    served: Sequence[str],
+    scripts: str,
+    project: str = "",
+    instructions: str = "",
+) -> str:
+    """The prompt that launches a registering agent on *brains*: the role line, the statement,
+    each brain's opening, notes, open review comments and status, the MCP tools (*served*),
+    the paragraph on *scripts* and the person's *instructions*."""
+    if len(brains) > 1:
+        listed = ", ".join(f"{brain.name} ({brain.start_folder})" for brain in brains)
+        role = BRAINS_ROLE.format(project=project, listed=listed)
+    else:
+        role = ONE_ROLE.format(name=brains[0].name, folder=brains[0].start_folder)
+    lines = [role, "", statement(brains), ""]
+    lines += [line for brain in brains for line in _brain_lines(brain)]
+    lines += [MCP_SERVED.format(served=f"{', '.join(served[:-1])} and {served[-1]}"), "", scripts]
+    if instructions.strip():
+        lines += ["", PERSON_INSTRUCTIONS, instructions.strip()]
+    return "\n".join(lines)
+
+
+def critique_prompt(name: str, folder: str | Path) -> str:
+    """The prompt that launches a reviewer on brain *name*, whose job folder is *folder*."""
+    return CRITIQUE.format(name=name, folder=folder)
+
+
+def judge_prompt(pairs: Sequence[tuple[str, str | Path, str | Path]]) -> str:
+    """The prompt of the blind comparison of *pairs*: ``(section, A, B)``, each a picture
+    file."""
+    listed = "\n".join(f"- {section}: A {a}, B {b}" for section, a, b in pairs)
+    return JUDGE.format(pairs=listed)

@@ -1,0 +1,58 @@
+{
+  "format_version": 11,
+  "id": "s0.png",
+  "index_original": 0,
+  "index_corrected": 0,
+  "flip": false,
+  "rotation_deg": 0,
+  "damaged_regions": [],
+  "damage_note": "",
+  "position_mm": 0.65,
+  "position_source": "written",
+  "transform": {
+    "kind": "script",
+    "params": [
+      0.9961946980917454,
+      -0.06272572394717822,
+      0.013636363636363636,
+      0.12110061097569343,
+      0.9961946980917454,
+      -1.1686558153949016e-18
+    ],
+    "physical": {
+      "rotation_deg": -5.0,
+      "scale_x": 1.0,
+      "scale_y": 1.0,
+      "translate_x_mm": -0.2159,
+      "translate_y_mm": 0.4643,
+      "shear": 0.0,
+      "pivot": [
+        0.5,
+        0.5
+      ]
+    },
+    "calibration": {
+      "section_um_per_px": 41.6667,
+      "source": "host"
+    },
+    "mirrored": false,
+    "note": "script fit"
+  },
+  "deformation": null,
+  "landmarks": {},
+  "images": {
+    "preprocessed": {
+      "source": {
+        "opening": "plain"
+      },
+      "file": "sections/s0/images/preprocessed.png",
+      "digest": "af1960ef",
+      "made": "2026-12-31T18:19:40.966555+00:00"
+    }
+  },
+  "caveats": [],
+  "cutting_angles_deg": {
+    "pitch": 2.0,
+    "yaw": -1.0
+  }
+}

@@ -1,4 +1,7 @@
-"""``langslice job FOLDER COMMAND [arguments]``: the main agent's commands on one job folder."""
+"""``langslice job FOLDER COMMAND [arguments]``: the main agent's commands on one job folder.
+
+``snapshot``, ``compare`` and ``put-back`` are the fresh-eyes review's steps
+(:class:`~langslice.job.project.ProjectReview`)."""
 
 from __future__ import annotations
 
@@ -8,79 +11,97 @@ import subprocess
 import sys
 import textwrap
 import time
-from typing import Any
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from pydantic import JsonValue
 
 from langslice.cli.job.envelope import (
     EXIT_INTERNAL,
+    Artifact,
     Envelope,
+    Failed,
     JobParser,
-    Refusal,
-    dumps,
+    Ok,
+    RefusalError,
     emit,
+    invalid,
     stdout_to_stderr,
 )
+from langslice.core.refusal import RefusedError
 from langslice.job import library_copy
-from langslice.verbs.jobs import Opened
+from langslice.job.folder.events import CliCall
+from langslice.job.folder.layout import JobLayout
+from langslice.job.folder.opening import NoJobError, find
+from langslice.verbs.handle import JobHandle
+
+if TYPE_CHECKING:
+    from langslice.core.atlas.atlas import BrainAtlas
 
 logger = logging.getLogger(__name__)
-
-JOB_COMMANDS: dict[str, str] = {
-    "launch": "The exact prompt that launches the registering subagent "
-    "(`result.prompt`, `result.role` is `register`): pass the prompt unchanged as its "
-    "whole prompt. The subagent has the MCP tools and a shell for scripts of its own "
-    "(the launch makes the job's Python environment); the prompt is also saved in "
-    "logs/launches/. Run it again for each launch: it reflects the job as it stands.",
-    "env [install PACKAGE ...|remove]": "The job's own Python environment (made when "
-    "missing; it also imports LangSlice's packages): its python, and `install` puts "
-    "pip packages in it, listed in scripts/requirements.txt; `remove` deletes it and "
-    "keeps that list, from which `env` rebuilds it.",
-    "python SCRIPT [ARGS ...] | python -c CODE": "Run your own Python script, or a line of "
-    "code, with the job's environment's python (`env`, made when missing): its output and "
-    "exit code are the script's.",
-    "snapshot": "Save the brain as it stands (every section's position, cutting angles, "
-    "orientation, transform and deformation) to a file in scratch/review/, before a fix the "
-    "fresh-eyes review asks for (`result.snapshot`).",
-    "compare SNAPSHOT": "Draw each section that changed since SNAPSHOT twice, as it stands "
-    "and as the snapshot held it, as A and B in a random order (`result.pairs`, picture "
-    "files beside the snapshot), and print the prompt of the reviewer that judges them "
-    "(`result.judge`) and which letter is the section as it stands (`result.key`, for you "
-    "alone). Writes nothing to the job.",
-    "put_back SNAPSHOT SECTION [SECTION ...]": "Put those sections back as SNAPSHOT held "
-    "them, as one write.",
-}
 HELP_FLAGS = frozenset({"--help", "-h"})
 
 
-def command_names() -> list[str]:
-    """The job commands by name."""
-    return [key.split()[0] for key in JOB_COMMANDS]
+@dataclass(frozen=True)
+class Command:
+    """A job command: how it is called and what it does."""
+
+    usage: str
+    about: str
 
 
-def canonical_verb(name: str) -> str:
-    """A command's name from what a caller typed (kebab-case accepted)."""
-    return name.strip().replace("-", "_")
+COMMANDS: dict[str, Command] = {
+    "launch": Command(
+        "launch",
+        "The exact prompt that launches the registering subagent (`result.prompt`, "
+        "`result.role` is `register`): pass the prompt unchanged as its whole prompt. The "
+        "subagent has the MCP tools and a shell for scripts of its own (the launch makes the "
+        "job's Python environment); the prompt is also saved in logs/launches/. Run it again "
+        "for each launch: it reflects the job as it stands.",
+    ),
+    "env": Command(
+        "env",
+        "The job's own Python environment (made when missing; it also imports LangSlice's "
+        "packages): its python.",
+    ),
+    "python": Command(
+        "python SCRIPT [ARGS ...] | python -c CODE",
+        "Run your own Python script, or a line of code, with the job's environment's python "
+        "(`env`, made when missing): its output and exit code are the script's.",
+    ),
+    "snapshot": Command(
+        "snapshot",
+        "Save the brain as it stands (every section's position, cutting angles, orientation, "
+        "transform and deformation) to a file in scratch/review/, before a fix the fresh-eyes "
+        "review asks for (`result.snapshot`).",
+    ),
+    "compare": Command(
+        "compare SNAPSHOT",
+        "Draw each section that changed since SNAPSHOT twice, as it stands and as the "
+        "snapshot held it, as A and B in a random order (`result.pairs`, picture files beside "
+        "the snapshot), and print the prompt of the reviewer that judges them (`result.judge`) "
+        "and which letter is the section as it stands (`result.key`, for you alone). Writes "
+        "nothing to the job.",
+    ),
+    "put_back": Command(
+        "put_back SNAPSHOT SECTION [SECTION ...]",
+        "Put those sections back as SNAPSHOT held them, as one write.",
+    ),
+}
 
 
-def progress(message: str) -> None:
-    """The job's progress lines: stderr, never stdout."""
-    print(message, file=sys.stderr, flush=True)
+HELP = "One command on a job folder, JSON on stdout (for a coding agent)"
 
 
-def add_job_parser(
-    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
-) -> None:
-    """``langslice job FOLDER COMMAND [arguments]`` (:func:`run`)."""
+def add_job_parser(p: argparse.ArgumentParser) -> None:
     commands = "\n".join(
-        f"  {key}\n"
-        + textwrap.fill(text, width=90, initial_indent="    ", subsequent_indent="    ")
-        for key, text in JOB_COMMANDS.items()
+        f"  {command.usage}\n"
+        + textwrap.fill(command.about, width=90, initial_indent="    ", subsequent_indent="    ")
+        for command in COMMANDS.values()
     )
-    p = subparsers.add_parser(
-        "job",
-        help="One command on a job folder, JSON on stdout (for a coding agent)",
-        description="One command on a LangSlice job folder, JSON on stdout. COMMAND is one "
-        "of:\n\n" + commands,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+    p.description = (
+        "One command on a LangSlice job folder, JSON on stdout. COMMAND is one of:\n\n" + commands
     )
     p.add_argument("folder", help="The job folder, or the image folder beside it")
     p.add_argument("verb", metavar="COMMAND", help="A command, as listed above")
@@ -88,7 +109,7 @@ def add_job_parser(
 
 
 def run(args: argparse.Namespace) -> int:
-    if canonical_verb(args.verb) == "python" and not HELP_FLAGS & set(args.rest[:1]):
+    if args.verb.strip().replace("-", "_") == "python" and not HELP_FLAGS & set(args.rest[:1]):
         from langslice.cli.job.environment import python
 
         return python(args.folder, list(args.rest))
@@ -98,148 +119,176 @@ def run(args: argparse.Namespace) -> int:
     return emit(envelope)
 
 
-def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
-    """One command (see the module text); never raises. Every call on a job is logged."""
+def execute(
+    folder: str,
+    verb: str,
+    rest: list[str],
+    *,
+    atlas_loader: Callable[[str], BrainAtlas] | None = None,
+) -> Envelope:
+    """One command; never raises. Each call is a ``call`` line of the job's event log."""
     started = time.perf_counter()
-    name = canonical_verb(verb)
+    name = verb.strip().replace("-", "_")
     try:
         envelope = _execute(folder, name, rest, atlas_loader=atlas_loader)
-    except Refusal as refusal:
+    except RefusalError as refusal:
         envelope = refusal.envelope
+    except RefusedError as refusal:
+        facts = {k: v for k, v in refusal.facts.items() if k != "message"}
+        envelope = Failed(message=refusal.message, result=facts or None)
     except Exception as exc:
         logger.exception("langslice job %s %s failed", folder, verb)
-        envelope = Envelope.failure(f"{type(exc).__name__}: {exc}", exit=EXIT_INTERNAL)
-    record(folder, name, rest, envelope, seconds=time.perf_counter() - started)
+        envelope = Failed(message=f"{type(exc).__name__}: {exc}", exit=EXIT_INTERNAL)
+    try:
+        layout = JobLayout(find(folder))
+    except (NoJobError, OSError, ValueError):
+        return envelope
+    match envelope:
+        case Failed(message=message):
+            said: dict[str, JsonValue] = {"ok": False, "message": message, "warnings": 0}
+        case Ok(warnings=warnings):
+            said = {"ok": True, "warnings": len(warnings)}
+    artifacts: list[JsonValue] = (
+        [item.path for item in envelope.artifacts] if isinstance(envelope, Ok) else []
+    )
+    seconds = round(time.perf_counter() - started, 3)
+    outcome: dict[str, JsonValue] = {
+        **said,
+        "exit": envelope.exit,
+        "artifacts": artifacts,
+        "seconds": seconds,
+    }
+    layout.log(CliCall(door="cli", tool=name, args=tuple(rest), outcome=outcome))
     return envelope
 
 
-def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
-    if name not in command_names():
-        commands = ", ".join(command_names()).replace("_", "-")
-        return Envelope.invalid(
+def _execute(
+    folder: str, name: str, rest: list[str], *, atlas_loader: Callable[[str], BrainAtlas] | None
+) -> Envelope:
+    command = COMMANDS.get(name)
+    if command is None:
+        commands = ", ".join(COMMANDS).replace("_", "-")
+        return invalid(
             f"No command {name.replace('_', '-')!r}. The commands: {commands} "
             "(`langslice job --help`). A script reads and changes the job through "
             "`langslice.open_job(FOLDER)`.",
         )
     if HELP_FLAGS & set(rest):
-        key = next(key for key in JOB_COMMANDS if key.split()[0] == name)
-        return Envelope(
-            result={"command": name, "usage": f"langslice job FOLDER {key}"},
-            next=[JOB_COMMANDS[key]],
-        )
+        usage = f"langslice job FOLDER {command.usage}"
+        return Ok(result={"command": name, "usage": usage, "about": command.about})
     if name == "launch":
         return launch(folder, rest, atlas_loader=atlas_loader)
     if name == "env":
-        from langslice.cli.job import environment as jobenv
-        from langslice.job.folder.layout import JobLayout
-        from langslice.job.folder.opening import NoJob, find
+        from langslice.cli.job import environment
 
-        try:
-            layout = JobLayout(find(folder))
-        except NoJob as exc:
-            return Envelope.invalid(str(exc))
-        return jobenv.command(layout, list(rest))
-    return _review(folder, name, rest, atlas_loader=atlas_loader)
-
-
-def _review(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
-    """One of the fresh-eyes review's commands (:mod:`langslice.cli.job.review`)."""
-    from langslice.cli.job import review
-
-    opened = _open(folder, atlas_loader=atlas_loader)
-    try:
-        return review.run(opened, name, rest)
-    finally:
-        opened.close()
-
-
-def record(
-    folder: str,
-    verb: str,
-    rest: list[str],
-    envelope: Envelope,
-    *,
-    seconds: float,
-) -> None:
-    """Log one call in the job folder (a ``call`` line of ``logs/events.jsonl``); never raises.
-
-    It holds the command, arguments, outcome and message, artifact paths, and ``reply``, the
-    envelope as printed, kept in ``logs/replies/``."""
-    from langslice.job.folder.layout import JobLayout
-    from langslice.job.folder.opening import NoJob, find
-    from langslice.verbs.call_log import log_call, save_reply
+        return environment.command(_layout(folder), list(rest))
+    from langslice.verbs.handle import open_folder
 
     try:
-        layout = JobLayout(find(folder))
-    except (NoJob, OSError, ValueError):
-        return
-    try:
-        kept = save_reply(layout, verb, dumps(envelope))
-        outcome: dict[str, Any] = {
-            "ok": envelope.ok,
-            "exit": envelope.exit,
-            **({"message": envelope.error.get("message")} if envelope.error else {}),
-            "warnings": len(envelope.warnings),
-            "artifacts": [str(item.get("path")) for item in envelope.artifacts],
-            "seconds": round(seconds, 3),
-        }
-        log_call(
-            layout,
-            verb,
-            rest,
-            outcome=outcome,
-            reply=layout.relative(kept) if kept is not None else None,
-        )
-    except Exception:
-        logger.warning("Could not log the call %s %s", folder, verb, exc_info=True)
-
-
-def _open(folder: str, *, atlas_loader: Any) -> Opened:
-    from langslice.job.folder.opening import NoJob
-    from langslice.verbs.jobs import open_folder
-
-    try:
-        return open_folder(folder, atlas_loader=atlas_loader, emit=progress, door="cli")
-    except NoJob as exc:
-        raise Refusal(Envelope.invalid(str(exc))) from exc
+        handle = open_folder(folder, atlas_loader=atlas_loader, emit=progress, door="cli")
+    except NoJobError as exc:
+        raise RefusalError(invalid(str(exc))) from exc
     except (FileNotFoundError, ValueError) as exc:
-        raise Refusal(Envelope.failure(str(exc))) from exc
+        raise RefusalError(Failed(message=str(exc))) from exc
+    return REVIEW_COMMANDS[name](handle, rest)
 
 
-def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
+def progress(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+def _layout(folder: str) -> JobLayout:
+    try:
+        return JobLayout(find(folder))
+    except NoJobError as exc:
+        raise RefusalError(invalid(str(exc))) from exc
+
+
+def launch(
+    folder: str, rest: list[str], *, atlas_loader: Callable[[str], BrainAtlas] | None = None
+) -> Envelope:
     """``launch``: the prompt that launches the registering agent, saved in ``logs/launches/``."""
-    from langslice.cli.job import launch as launches
-    from langslice.job.folder.layout import JobLayout
-    from langslice.job.folder.opening import NoJob, find
+    from langslice.cli.job.launch import ROLE, launch_prompt, save
 
     JobParser(prog="langslice job FOLDER launch", add_help=False).parse_args(rest)
-    try:
-        layout = JobLayout(find(folder))
-    except NoJob as exc:
-        return Envelope.invalid(str(exc))
-    role = launches.ROLE
+    layout = _layout(folder)
     try:
         library = library_copy.make_copy(layout.folder)
-        prompt = launches.launch_prompt(
-            [layout.folder], layout, atlas_loader=atlas_loader, library=library
-        )
+        prompt = launch_prompt([layout.folder], layout, atlas_loader=atlas_loader, library=library)
     except ImportError as exc:
-        return Envelope.failure(
-            f"The {role} prompt needs the `mcp` package ({exc}); install it in LangSlice's "
-            "environment (pip install mcp).",
+        return Failed(
+            message=f"The {ROLE} prompt needs the `mcp` package ({exc}); install it in "
+            "LangSlice's environment (pip install mcp).",
         )
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        return Envelope.failure(str(exc))
-    saved = launches.save(layout, role, prompt)
-    return Envelope(
+    except (LookupError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        return Failed(message=str(exc))
+    saved = save(layout, ROLE, prompt)
+    return Ok(
         result={
-            "role": role,
+            "role": ROLE,
             "job_folder": str(layout.folder),
             "library": str(library),
             "prompt": prompt,
         },
-        artifacts=[{"path": str(saved), "kind": "launch"}],
+        artifacts=(Artifact(str(saved), "launch"),),
     )
 
 
-__all__ = ["add_job_parser", "execute", "run"]
+def snapshot(handle: JobHandle, rest: list[str]) -> Envelope:
+    """``snapshot``: the brain as it stands, saved to a file in ``scratch/review/``."""
+    from langslice.job.looking.compare import save_snapshot
+
+    JobParser(prog="langslice job FOLDER snapshot", add_help=False).parse_args(rest)
+    return Ok(result={"snapshot": str(save_snapshot(handle.job))})
+
+
+def compare(handle: JobHandle, rest: list[str]) -> Envelope:
+    """``compare SNAPSHOT``: the blind pairs of the sections changed since *SNAPSHOT*."""
+    from langslice.job.looking.compare import blind_pairs
+    from langslice.verbs.prompt import judge_prompt
+
+    parser = JobParser(prog="langslice job FOLDER compare", add_help=False)
+    parser.add_argument("snapshot")
+    compared = blind_pairs(handle.job, handle.workspace, parser.parse_args(rest).snapshot)
+    pairs = compared.pairs
+    result = {
+        "pairs": [{"section": p.section, "A": str(p.a), "B": str(p.b)} for p in pairs],
+        "judge": judge_prompt([(p.section, p.a, p.b) for p in pairs]) if pairs else "",
+        "key": {p.section: p.now for p in pairs},
+        "unchanged": compared.same,
+    }
+    warnings = [f"{section}: not drawn: {why}" for section, why in compared.failed.items()]
+    if not pairs:
+        warnings.append("No section changed since the snapshot: there is nothing to compare.")
+    artifacts = tuple(Artifact(str(path), "picture") for p in pairs for path in (p.a, p.b))
+    return Ok(result=result, artifacts=artifacts, warnings=tuple(warnings))
+
+
+def put_back(handle: JobHandle, rest: list[str]) -> Envelope:
+    """``put-back SNAPSHOT SECTION ...``: those sections as the snapshot held them, one write."""
+    from langslice.job.changing.put_back import NotPutBack, PutBack
+    from langslice.job.changing.put_back import put_back as put_sections_back
+
+    parser = JobParser(prog="langslice job FOLDER put-back", add_help=False)
+    parser.add_argument("snapshot")
+    parser.add_argument("sections", nargs="+")
+    args = parser.parse_args(rest)
+    rows: list[dict[str, object]] = []
+    warnings: list[str] = []
+    for row in put_sections_back(handle.job, args.snapshot, args.sections):
+        match row:
+            case PutBack(id=section, unchanged=unchanged):
+                rows.append(
+                    {"id": section, "status": "ok", **({"unchanged": True} if unchanged else {})}
+                )
+            case NotPutBack(id=section, refusal=refusal):
+                rows.append(refusal.payload(section_id=section))
+                warnings.append(f"{section}: {refusal.message}")
+    return Ok(result={"results": rows}, warnings=tuple(warnings))
+
+
+REVIEW_COMMANDS: dict[str, Callable[[JobHandle, list[str]], Envelope]] = {
+    "snapshot": snapshot,
+    "compare": compare,
+    "put_back": put_back,
+}

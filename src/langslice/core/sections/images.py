@@ -1,175 +1,96 @@
-"""Section images: the named grayscale pictures of a section that ``look`` and every fit read.
+"""Section images: the named grayscale pictures of a section that ``look`` and every fit read,
+their renders and the colours of raw channels drawn together.
 
-A raw image is a plane of the image file, never edited. ``preprocessed`` is written for every
-section when the job opens, the file as read in gray, as an unoriented 8-bit gray PNG at the
-working copy's size with an entry in ``SectionRecord.images``, and is the default of every
-picture and fit. Files are never deleted: a name written again with other pixels gets a new
-file. Any other entry a job folder holds is read only where a saved picture names it.
+A raw image is a plane of the image file. ``preprocessed``, the default of every picture and
+fit, is the file as read in gray, computed from the working copy. An entry an older job folder
+holds in ``SectionRecord.images`` is read from its PNG file.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
-import logging
+import contextlib
+import io
+import math
 import threading
-from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Literal, NamedTuple
 
+import cv2
 import numpy as np
 from PIL import Image
 
-from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.jsonable import JsonObject
-from langslice.core.sections.reading import decoded_pixels
-from langslice.core.stack.images import ImageRef
+from langslice.core.sections.reading import RGB_CHANNEL_NAMES, prepared_size, section_file
+from langslice.core.stack.images import OpeningSource
 from langslice.core.stack.section import SectionRecord
-from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.runtime.files import atomic_file
-from langslice.runtime.machine import GIB, free_memory_gib, io_threads, memory_scaled
-
-logger = logging.getLogger(__name__)
+from langslice.runtime.machine import memory_scaled
 
 PREPROCESSED = "preprocessed"
-RAW, MADE = "raw", "made"
-AUTO = "auto"
-PNG_COMPRESS_LEVEL = 3
+RAW: Literal["raw"] = "raw"
+MADE: Literal["made"] = "made"
+ImageKind = Literal["raw", "made"]
 IMAGE_CACHE_BASE = 64
-
-SectionLook = dict[str, Any] | None
-
-
-class ImageLayout(Protocol):
-    folder: Path
-
-    def images_dir(self, section_id: str) -> Path: ...
-
-    def relative(self, path: str | Path) -> str: ...
-
-
-def recipe_words(recipe: Mapping[str, Any]) -> str:
-    """A made image's stored recipe in a caption's words: ``weights auto, CLAHE 4 on 8x8
-    tiles, N4``."""
-    held = recipe.get("weights")
-    weights = (
-        AUTO
-        if not isinstance(held, Mapping)
-        else ", ".join(f"{name} {value:g}" for name, value in held.items())
-    )
-    clip = float(recipe.get("clahe_clip", 0.0))
-    tiles = recipe.get("clahe_tiles")
-    cells = recipe.get("cells")
-    if isinstance(cells, Mapping):
-        named = ", ".join(f"{name} {value:g}" for name, value in cells.items())
-        weights = f"cells {named} at {float(recipe['cell_kernel_um']):g} um"
-    parts = [
-        weights if isinstance(cells, Mapping) else f"weights {weights}",
-        (f"CLAHE {clip:g} on {tiles}x{tiles} tiles" if tiles else f"CLAHE {clip:g}")
-        if clip
-        else "no CLAHE",
-    ]
-    if recipe.get("n4"):
-        parts.append("N4")
-    if recipe.get("contrast"):
-        low, high = recipe["contrast"]
-        parts.append(f"contrast {low:g}-{high:g}")
-    if recipe.get("gamma"):
-        parts.append(f"gamma {recipe['gamma']:g}")
-    if recipe.get("invert"):
-        parts.append("inverted")
-    return ", ".join(parts)
+OPENING_SOURCE = OpeningSource(look="plain")
+PREVIEW_LONG_EDGE = 512
+"""The render every picture and fit starts from, the only one kept as a file (a larger one is
+rebuilt from the working copy in about 0.1 s rather than kept)."""
+OVERLAY_PALETTE: tuple[tuple[str, tuple[int, int, int]], ...] = (
+    ("green", (0, 255, 0)),
+    ("magenta", (255, 0, 255)),
+    ("cyan", (0, 255, 255)),
+    ("yellow", (255, 255, 0)),
+    ("red", (255, 0, 0)),
+    ("blue", (0, 96, 255)),
+)
+NAMED_COLORS: dict[str, tuple[int, int, int]] = {
+    "red": (255, 0, 0),
+    "green": (0, 255, 0),
+    "blue": (0, 0, 255),
+}
+OVERLAY_STRETCH = (1.0, 99.5)
+TISSUE_WHITE_PERCENTILE = 95.0
+AUTO_SAMPLES = 1_000_000
+_ROTATE_OPS = {
+    90: Image.Transpose.ROTATE_90,
+    180: Image.Transpose.ROTATE_180,
+    270: Image.Transpose.ROTATE_270,
+}
+_CACHE_LOCK = threading.Lock()
 
 
-OPENING_SOURCE: dict[str, Any] = {"opening": "plain"}
-"""The ``source`` of the opening ``preprocessed`` entry."""
+@dataclass(frozen=True)
+class OneImage:
+    """One section image alone, in gray: a raw channel, ``preprocessed`` or an older folder's
+    made image."""
+
+    name: str = PREPROCESSED
 
 
-def opening_words(source: Mapping[str, Any]) -> str:
-    """What an opening image is, in the job statement's words; ``adaptive`` is what jobs
-    opened before the opening image was always plain hold."""
-    kind = source.get("opening")
-    if kind == "adaptive":
+@dataclass(frozen=True)
+class Channels:
+    """Raw channels drawn together, each in its own colour."""
+
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FileColours:
+    """The file in its own colours: a colour file's red, green and blue, unstretched."""
+
+
+SectionLook = OneImage | Channels | FileColours
+PREPROCESSED_LOOK = OneImage()
+
+
+def opening_words(source: OpeningSource) -> str:
+    """What an opening image is, in the job statement's words (older folders hold
+    ``adaptive`` ones)."""
+    if source.look == "adaptive":
         return "automatic channel weights by tissue coverage, CLAHE clip 4 on 8x8 tiles"
     return "the file as read, in gray, unenhanced"
-
-
-def opening_render(ws: Workspace, section_id: str) -> Image.Image:
-    """The opening ``preprocessed`` image: the file as read, unoriented 8-bit gray at the
-    working copy's size."""
-    source, _factor = ws.working_source(section_id)
-    return source.convert("L")
-
-
-def digest_of(array: np.ndarray) -> str:
-    """Eight hex digits of an image's pixels (and its shape)."""
-    held = np.ascontiguousarray(np.asarray(array, dtype=np.uint8))
-    sha = hashlib.sha256(json.dumps(list(held.shape)).encode())
-    sha.update(held.tobytes())
-    return sha.hexdigest()[:8]
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat()
-
-
-def _read_png(path: Path) -> np.ndarray:
-    with Image.open(path) as opened:
-        return np.asarray(opened.convert("L"), dtype=np.uint8)
-
-
-def _file_for(layout: ImageLayout, section_id: str, name: str, digest: str) -> tuple[Path, bool]:
-    """Where *name* with pixels of *digest* goes: its existing file (True), else a free one."""
-    folder = layout.images_dir(section_id)
-    path = folder / f"{name}.png"
-    version = 1
-    while path.exists():
-        try:
-            if digest_of(_read_png(path)) == digest:
-                return path, True
-        except (OSError, ValueError):
-            pass
-        version += 1
-        path = folder / f"{name}.{version}.png"
-    return path, False
-
-
-def write_file(
-    layout: ImageLayout,
-    section_id: str,
-    name: str,
-    array: np.ndarray,
-    source: JsonObject,
-    *,
-    extra: JsonObject | None = None,
-) -> ImageRef:
-    """Save *array* (``(H, W)`` uint8) as image *name* of the section and return its entry.
-
-    The entry is not set anywhere. A file of the name with the same pixels is
-    reused; another is never overwritten. *extra* is what else its maker
-    records (the weights a recipe used).
-    """
-    held = np.ascontiguousarray(np.asarray(array))
-    if held.ndim != 2 or held.dtype != np.uint8:
-        raise ValueError("a section image is an (H, W) uint8 array")
-    digest = digest_of(held)
-    path, exists = _file_for(layout, section_id, name, digest)
-    if not exists:
-        with atomic_file(path) as handle:
-            Image.fromarray(held, mode="L").save(
-                handle, format="PNG", compress_level=PNG_COMPRESS_LEVEL
-            )
-    return ImageRef(
-        source=dict(source),
-        file=layout.relative(path),
-        digest=digest,
-        made=_now(),
-        **(extra or {}),
-    )
 
 
 def raw_names(ws: Workspace, section_id: str) -> list[str]:
@@ -178,45 +99,23 @@ def raw_names(ws: Workspace, section_id: str) -> list[str]:
 
 
 def image_names(ws: Workspace, section: SectionRecord) -> list[str]:
-    """Every image of *section* a fit or a picture reads by name: raw channels, then
-    ``preprocessed``."""
+    """Every image a fit or a picture reads by name: raw channels, then ``preprocessed``."""
     raw = raw_names(ws, section.id)
     return [*raw, *([] if PREPROCESSED in raw else [PREPROCESSED])]
 
 
-def kind_of(ws: Workspace, section: SectionRecord, name: str) -> str | None:
+def kind_of(ws: Workspace, section: SectionRecord, name: str) -> ImageKind | None:
     """``raw``, ``made`` (``preprocessed``) or None (no such image on the section)."""
     if name in raw_names(ws, section.id):
         return RAW
-    if name == PREPROCESSED:
-        return MADE
-    return None
-
-
-def _working_size(ws: Workspace, section_id: str) -> tuple[int, int]:
-    return ws.working_size(section_id)[0]
-
-
-def _resolved_file(ws: Workspace, entry: ImageRef) -> Path:
-    path = Path(entry.file)
-    if path.is_absolute():
-        return path
-    folder = getattr(ws, "job_folder", None)
-    if not folder:
-        raise ValueError(
-            "a made section image is read from the job folder, and this workspace has none"
-        )
-    return Path(folder) / path
-
-
-_CACHE_LOCK = threading.Lock()
+    return MADE if name == PREPROCESSED else None
 
 
 def _cached(ws: Workspace, key: tuple[str, str], make: Callable[[], np.ndarray]) -> np.ndarray:
     """*key*'s plane from the workspace cache, least recently used out past a memory-scaled size."""
     cache = ws.image_cache
     with _CACHE_LOCK:
-        held: np.ndarray | None = cache.get(key)
+        held = cache.get(key)
         if held is not None:
             cache.move_to_end(key)
             return held
@@ -233,12 +132,12 @@ def raw_plane(ws: Workspace, section_id: str, name: str) -> np.ndarray:
     names, planes = ws.section_channels(section_id)
     if name not in names:
         raise ValueError(
-            f"{section_id} has no raw channel {name!r}; its channels: {', '.join(map(str, names))}"
+            f"{section_id} has no raw channel {name!r}; its channels: {', '.join(names)}"
         )
-    size = _working_size(ws, section_id)
+    size = ws.working_size(section_id)[0]
 
     def plane() -> np.ndarray:
-        image = Image.fromarray(np.asarray(planes[list(names).index(name)], dtype=np.uint8))
+        image = Image.fromarray(np.asarray(planes[names.index(name)], dtype=np.uint8))
         if image.size != size:
             image = image.resize(size, Image.Resampling.LANCZOS)
         return np.asarray(image, dtype=np.uint8)
@@ -246,229 +145,231 @@ def raw_plane(ws: Workspace, section_id: str, name: str) -> np.ndarray:
     return _cached(ws, (section_id, f"raw:{name}"), plane)
 
 
-def entry_of(section: SectionRecord, name: str) -> ImageRef | None:
-    """The entry of image *name* in the section's state (None for ``preprocessed`` is the
-    opening image itself)."""
-    return section.images.get(name)
-
-
-def plane_of(
-    ws: Workspace,
-    section_id: str,
-    images: Mapping[str, ImageRef],
-    name: str,
-) -> np.ndarray:
-    """Section image *name* at the working copy's size (uint8 ``(H, W)``, unoriented).
-
-    A raw plane, or the file of the image's entry (``preprocessed`` without an entry is
-    made in memory). ``ValueError`` naming the images for any other name.
-    """
-    if name in raw_names(ws, section_id):
-        return raw_plane(ws, section_id, name)
-    entry = images.get(name)
-    if entry is None and name == PREPROCESSED:
-        return _cached(
-            ws,
-            (section_id, "opening"),
-            lambda: np.asarray(opening_render(ws, section_id), dtype=np.uint8),
-        )
-    if entry is None:
-        raise ValueError(
-            f"{section_id} has no section image {name!r}; its images: "
-            f"{', '.join([*raw_names(ws, section_id), PREPROCESSED])}"
-        )
-    path = _resolved_file(ws, entry)
-    return _cached(ws, (section_id, f"file:{entry.file}:{entry.digest}"), lambda: _read_png(path))
+def colour_file(ws: Workspace, section_id: str) -> bool:
+    """Whether the section's file is one colour page (raw channels red, green and blue)."""
+    names = ws.channel_names(section_id)
+    return names == RGB_CHANNEL_NAMES and section_file(ws.image_path(section_id)).pages == 1
 
 
 def image_plane(ws: Workspace, section: SectionRecord, name: str) -> np.ndarray:
-    """:func:`plane_of` for a section."""
-    return plane_of(ws, section.id, section.images, name)
+    """Section image *name* at the working copy's size (uint8 ``(H, W)``, unoriented): a raw
+    plane, ``preprocessed`` (a colour file's luminance, PIL's ``L``, else its first raw channel)
+    or an older folder's file; ``ValueError`` for another name."""
+    names = raw_names(ws, section.id)
+    if name in names:
+        return raw_plane(ws, section.id, name)
+    entry = section.images.get(name)
+    if entry is None and name == PREPROCESSED and not colour_file(ws, section.id):
+        return raw_plane(ws, section.id, names[0])
+    if entry is None and name == PREPROCESSED:
+
+        def luminance() -> np.ndarray:
+            planes = [Image.fromarray(raw_plane(ws, section.id, held)) for held in names]
+            return np.asarray(Image.merge("RGB", planes).convert("L"), dtype=np.uint8)
+
+        return _cached(ws, (section.id, "opening"), luminance)
+    if entry is None:
+        known = ", ".join([*names, PREPROCESSED])
+        raise ValueError(f"{section.id} has no section image {name!r}; its images: {known}")
+    path = Path(entry.file)
+    if not path.is_absolute():
+        if ws.job_folder is None:
+            raise ValueError("a made section image is read from the job folder; there is none")
+        path = Path(ws.job_folder) / path
+
+    def read() -> np.ndarray:
+        with Image.open(path) as opened:
+            return np.asarray(opened.convert("L"), dtype=np.uint8)
+
+    return _cached(ws, (section.id, f"file:{entry.file}:{entry.digest}"), read)
 
 
-@dataclass(frozen=True, eq=False)
-class ImageView:
-    """One section image as a fit reads it: its uint8 pixels and what names it."""
+class ChannelColour(NamedTuple):
+    """One channel of an overlay: its name, its colour in words and as RGB."""
 
     name: str
-    kind: str
-    array: np.ndarray
-    digest: str | None
-    file: str | None
-    source: dict[str, Any] | None
-
-    def payload(self) -> dict[str, Any]:
-        """``{name, kind, file, digest}``: a fit reply's ``inputs.section_image``."""
-        return {"name": self.name, "kind": self.kind, "file": self.file, "digest": self.digest}
+    word: str
+    rgb: tuple[int, int, int]
 
 
-def read_image(ws: Workspace, section: SectionRecord, name: str) -> ImageView:
-    """Section image *name* of *section* (``ValueError`` for a name it lacks)."""
-    kind = kind_of(ws, section, name)
-    if kind is None:
-        raise ValueError(
-            f"{section.id} has no section image {name!r}; its images: "
-            f"{', '.join(image_names(ws, section))}"
-        )
-    array = image_plane(ws, section, name)
-    if kind == RAW:
-        return ImageView(
-            name=name, kind=RAW, array=array, digest=None, file=section.id, source=None
-        )
-    entry = entry_of(section, name)
-    if entry is None:
-        return ImageView(
-            name=name,
-            kind=MADE,
-            array=array,
-            digest=digest_of(array),
-            file=None,
-            source=OPENING_SOURCE,
-        )
-    return ImageView(
-        name=name,
-        kind=MADE,
-        array=array,
-        digest=entry.digest,
-        file=entry.file,
-        source=dict(entry.source),
+def channel_colors(names: Sequence[str]) -> list[ChannelColour]:
+    """The colour of each channel of an overlay, in order."""
+    taken = {name.lower() for name in names if name.lower() in NAMED_COLORS}
+    palette = [entry for entry in OVERLAY_PALETTE if entry[0] not in taken]
+    out: list[ChannelColour] = []
+    for name in names:
+        key = name.lower()
+        if key in NAMED_COLORS:
+            out.append(ChannelColour(name, key, NAMED_COLORS[key]))
+        else:
+            word, rgb = palette.pop(0) if palette else ("white", (255, 255, 255))
+            out.append(ChannelColour(name, word, rgb))
+    return out
+
+
+def colour_words(names: Sequence[str]) -> str:
+    """The channels of an overlay in words: ``red + green + blue`` or ``DAPI cyan + GFP green``."""
+    return " + ".join(
+        name if name.lower() == word else f"{name} {word}"
+        for name, word, _rgb in channel_colors(names)
     )
 
 
-def identity(ws: Workspace, section: SectionRecord, name: str) -> dict[str, Any]:
-    """``{name, kind, digest}`` naming the image a fit reads, for its cache key and record."""
-    view = read_image(ws, section, name)
-    return {"name": name, "kind": view.kind, "digest": view.digest}
+def colour_page(ctx: Workspace, section_id: str, names: Sequence[str]) -> bool:
+    """Whether *names* are the red, green and blue of a colour file's one page, drawn in the
+    file's own colours (a stretch per channel would darken a pale stain and shift its hue);
+    pages the host named red, green and blue are channels like any."""
+    if sorted(names) != sorted(RGB_CHANNEL_NAMES):
+        return False
+    listed = ctx.settings.channel_names
+    if listed is not None and tuple(listed) == RGB_CHANNEL_NAMES:
+        return False
+    return tuple(ctx.section_channels(section_id)[0]) == RGB_CHANNEL_NAMES
 
 
-def images_digest(section: SectionRecord) -> dict[str, str]:
-    """``{name: digest}`` of the section's made images, which a long verb compares for staleness."""
-    return {name: entry.digest for name, entry in sorted(section.images.items())}
-
-
-def opening_entry(ws: Workspace, layout: ImageLayout, section_id: str) -> ImageRef:
-    """Write the opening ``preprocessed`` image of one section and return its entry."""
-    array = np.asarray(opening_render(ws, section_id), dtype=np.uint8)
-    source = OPENING_SOURCE
-    return write_file(layout, section_id, PREPROCESSED, array, source)
-
-
-@dataclass(frozen=True)
-class OpenedTogether:
-    """How many sections' files are opened at once to make their opening images.
-
-    A thread for each core, and no more files than fit in *free_share* of the memory free when
-    the opening starts: a file being opened holds about *bytes_per_pixel* for each pixel it
-    decodes, the decoded image twice over at four bytes a pixel and what downsampling it takes.
-    A folder of small images is opened all at once, and whole-slide scans without a pyramid a
-    few at a time, however many cores there are.
-    """
-
-    bytes_per_pixel: int = 12
-    free_share: float = 0.5
-
-
-OPENED_TOGETHER = OpenedTogether()
-
-
-def opened_together(paths: Sequence[str]) -> int:
-    """How many of the image files *paths* are opened at once (:class:`OpenedTogether`)."""
-    threads = max(1, min(io_threads(), len(paths)))
-    free_gib = free_memory_gib()
-    if threads < 2 or free_gib is None:
-        return threads
-    with ThreadPoolExecutor(max_workers=threads) as pool:
-        largest = max((pixels or 0 for pixels in pool.map(decoded_pixels, paths)), default=0)
-    if not largest:
-        return threads
-    fit = int(free_gib * GIB * OPENED_TOGETHER.free_share)
-    return max(1, min(threads, fit // (OPENED_TOGETHER.bytes_per_pixel * largest)))
-
-
-def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str]:
-    """Give each section of *state* lacking ``preprocessed`` its opening image.
-
-    Returns the sections given one; an unreadable section is left without (logged).
-    """
-    missing = [section for section in state.slices if PREPROCESSED not in section.images]
-    if not missing:
+def auto_limits(planes: Sequence[np.ndarray]) -> list[tuple[float, float]]:
+    """Each plane's automatic contrast limits, as plane values: background median to tissue
+    95th percentile, else the 1 to 99.5 percentiles."""
+    arrays = [np.asarray(plane, dtype=np.float32) for plane in planes]
+    if not arrays:
         return []
+    step = max(1, math.ceil(math.sqrt(arrays[0].size / AUTO_SAMPLES)))
+    sampled = [array[::step, ::step] for array in arrays]
 
-    def one(section: SectionRecord) -> tuple[SectionRecord, ImageRef | None]:
-        try:
-            return section, opening_entry(ws, layout, section.id)
-        except IMAGE_FAILURES:
-            logger.warning("the opening image of %s could not be made", section.id, exc_info=True)
-            return section, None
+    def spread(values: np.ndarray) -> tuple[float, float]:
+        low, high = (float(v) for v in np.percentile(values, OVERLAY_STRETCH))
+        return (low, high if high > low else low + 1.0)
 
-    together = opened_together([ws.image_path(section.id) for section in missing])
-    with ThreadPoolExecutor(max_workers=together) as pool:
-        done = list(pool.map(one, missing))
-    written: list[str] = []
-    for section, entry in done:
-        if entry is not None:
-            section.images = {PREPROCESSED: entry, **section.images}
-            written.append(section.id)
-    return written
-
-
-def describe_source(entry: ImageRef | None) -> dict[str, Any]:
-    """An entry's source as ``status`` gives it: a recipe in words, a script's note or the
-    opening image."""
-    source = dict((entry.source if entry is not None else None) or OPENING_SOURCE)
-    if "recipe" in source:
-        return {"recipe": recipe_words(source["recipe"])}
-    if "script" in source:
-        return {"script": str(source["script"])}
-    return {"opening": opening_words(source), "made": "when the job opened"}
+    fallback = [spread(values) for values in sampled]
+    mean = np.asarray(np.mean(np.stack(sampled), axis=0), np.float32)
+    border = np.concatenate([mean[0], mean[-1], mean[:, 0], mean[:, -1]])
+    scanned = mean > 0
+    if float(np.median(border)) > float(np.median(mean)) or scanned.sum() < 100:
+        return fallback
+    values = np.clip(mean[scanned], 0, 255).astype(np.uint8).reshape(-1, 1)
+    threshold = float(cv2.threshold(values, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[0])
+    tissue = mean > threshold
+    if tissue.sum() < 100 or (~tissue).sum() < 100:
+        return fallback
+    out: list[tuple[float, float]] = []
+    for values, default in zip(sampled, fallback, strict=True):
+        low = float(np.median(values[~tissue]))
+        high = float(np.percentile(values[tissue], TISSUE_WHITE_PERCENTILE))
+        out.append((low, high) if high > low else default)
+    return out
 
 
-def summary(state: Stack) -> dict[str, Any]:
-    """``preprocessed`` for ``status``: its source, the most common one, with ``varies`` (the
-    sections whose source differs, with theirs); empty for a stack with no sections."""
-    records = sorted(state.slices, key=lambda section: section.index_original)
-    held = {section.id: describe_source(section.images.get(PREPROCESSED)) for section in records}
-    if not held:
-        return {}
-    texts = [json.dumps(value, sort_keys=True) for value in held.values()]
-    common = max(texts, key=texts.count)
-    row: dict[str, Any] = dict(json.loads(common))
-    differ = {
-        section: value
-        for (section, value), text in zip(held.items(), texts, strict=True)
-        if text != common
-    }
-    if differ:
-        row["varies"] = differ
-    return {PREPROCESSED: row}
+def render_slice(
+    ctx: Workspace,
+    record: SectionRecord,
+    *,
+    long_edge: int = PREVIEW_LONG_EDGE,
+    look: SectionLook = PREPROCESSED_LOOK,
+) -> Image.Image:
+    """One section in *look*, turned and flipped, at most *long_edge* on its long side; every
+    look at the same size. Cached on *ctx* and shared: never change it in place."""
+    entry = record.images.get(look.name) if isinstance(look, OneImage) else None
+    token = repr(look) if entry is None else f"{look!r}:{entry.digest}"
+    key = (record.id, record.flip, record.rotation_deg, long_edge, token)
+    cached = ctx.render_cache.get(key)
+    if cached is not None:
+        return cached
+    stored = None
+    if long_edge <= PREVIEW_LONG_EDGE:
+        stored = ctx.kept_file(record.id, ["render", *key[1:]], ".png")
+    if stored is not None:
+        with contextlib.suppress(OSError, ValueError), Image.open(stored) as held:
+            held.load()
+            ctx.render_cache[key] = held.copy()
+            return ctx.render_cache[key]
+    working, _factor = ctx.working_size(record.id)
+    prepped = _look_image(ctx, record, look, prepared_size(working, max_long_edge=long_edge))
+    rotate = _ROTATE_OPS.get(int(record.rotation_deg) % 360)
+    if rotate is not None:
+        prepped = prepped.transpose(rotate)
+    if record.flip:
+        prepped = prepped.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    ctx.render_cache[key] = prepped
+    if stored is not None:
+        held = io.BytesIO()
+        prepped.save(held, format="PNG", compress_level=1)
+        with contextlib.suppress(OSError), atomic_file(stored) as handle:
+            handle.write(held.getvalue())
+    return prepped
 
 
-__all__ = [
-    "AUTO",
-    "ImageLayout",
-    "ImageView",
-    "SectionLook",
-    "MADE",
-    "PREPROCESSED",
-    "RAW",
-    "describe_source",
-    "digest_of",
-    "ensure_opening",
-    "entry_of",
-    "identity",
-    "image_names",
-    "image_plane",
-    "images_digest",
-    "kind_of",
-    "opening_entry",
-    "opening_render",
-    "OPENING_SOURCE",
-    "opening_words",
-    "plane_of",
-    "raw_names",
-    "raw_plane",
-    "read_image",
-    "recipe_words",
-    "summary",
-    "write_file",
-]
+def render_scale(ctx: Workspace, section_id: str, long_edge: int) -> float:
+    """File pixels per pixel of the section's render at *long_edge*, in every look."""
+    working, file_px_per_px = ctx.working_size(section_id)
+    size = prepared_size(working, max_long_edge=long_edge)
+    return file_px_per_px * working[0] / float(size[0])
+
+
+def _look_image(
+    ctx: Workspace, record: SectionRecord, look: SectionLook, size: tuple[int, int]
+) -> Image.Image:
+    def framed(image: Image.Image) -> Image.Image:
+        return image if image.size == size else image.resize(size, Image.Resampling.LANCZOS)
+
+    def gray(plane: np.ndarray) -> Image.Image:
+        held = np.asarray(plane, dtype=np.uint8)
+        return framed(Image.fromarray(np.stack([held, held, held], axis=-1)))
+
+    match look:
+        case FileColours():
+            names = raw_names(ctx, record.id)
+            if not colour_file(ctx, record.id):
+                return gray(raw_plane(ctx, record.id, names[0]))
+            planes = [Image.fromarray(raw_plane(ctx, record.id, name)) for name in names]
+            return framed(Image.merge("RGB", planes))
+        case Channels(names=names):
+            shown = [np.asarray(raw_plane(ctx, record.id, name), np.float32) for name in names]
+            total = np.zeros((size[1], size[0], 3), dtype=np.float32)
+            colours = channel_colors(names)
+            limits = auto_limits(shown)
+            for plane, colour, (low, high) in zip(shown, colours, limits, strict=True):
+                top = high if high > low else low + 1.0
+                stretched = np.clip((plane - low) / (top - low), 0.0, 1.0)
+                drawn = framed(Image.fromarray((stretched * 255.0).astype(np.uint8)))
+                total += (np.asarray(drawn, np.float32) / 255.0)[..., None] * np.asarray(
+                    colour.rgb, dtype=np.float32
+                )
+            return Image.fromarray(np.clip(total, 0.0, 255.0).astype(np.uint8), mode="RGB")
+        case OneImage(name=name):
+            return gray(image_plane(ctx, record, name))
+
+
+def canvas_um_per_px(
+    ctx: Workspace, record: SectionRecord, *, long_edge: int = PREVIEW_LONG_EDGE
+) -> tuple[float | None, str]:
+    """``(micrometres per RENDER pixel, source)``; ``(None, "")`` when nothing gives one."""
+    from_file, source = ctx.calibration(record.id)
+    if from_file is None:
+        return None, source
+    return from_file * render_scale(ctx, record.id, long_edge), source
+
+
+def shown_section(
+    ctx: Workspace,
+    record: SectionRecord,
+    section: Image.Image,
+    um_per_px: float,
+    look: SectionLook = PREPROCESSED_LOOK,
+    *,
+    long_edge: int = PREVIEW_LONG_EDGE,
+) -> tuple[Image.Image, float, tuple[float, float]]:
+    """``(render, um per pixel, (fx, fy) from the fit frame onto it)`` a picture of *section*
+    (the :data:`PREVIEW_LONG_EDGE` frame every fit works on) is drawn from, in *look*."""
+    if long_edge == PREVIEW_LONG_EDGE and look == PREPROCESSED_LOOK:
+        return section, um_per_px, (1.0, 1.0)
+    shown = render_slice(ctx, record, long_edge=int(long_edge), look=look)
+    fx = shown.width / float(section.width)
+    fy = shown.height / float(section.height)
+    return shown, um_per_px / fx, (fx, fy)
+
+
+def rescale_section_matrix(matrix: np.ndarray, fx: float, fy: float) -> np.ndarray:
+    """A 2x3 on a section frame, re-expressed on the same frame scaled by (fx, fy)."""
+    square = np.vstack([np.asarray(matrix, dtype=np.float64).reshape(2, 3), [0.0, 0.0, 1.0]])
+    scale = np.diag([fx, fy, 1.0])
+    return (scale @ square @ np.diag([1.0 / fx, 1.0 / fy, 1.0]))[:2]

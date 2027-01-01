@@ -1,8 +1,8 @@
 # The MCP server
 
 `langslice mcp` serves a registration agent the tools it reads with over MCP
-(stdio): `start_job`, `show_stack`, `look`, `zoom` and `status`
-(`langslice.verbs.tools.SERVED`). None of them writes. The agent does every write
+(stdio): `start_job`, `show_stack`, `look` and `status`
+(`langslice.verbs.events.MCP_TOOLS`). None of them writes. The agent does every write
 in Python scripts on the library (`langslice.open_job(FOLDER)`,
 `job.section(name).placed_at(...)`, `langslice.register(...)`, `job.write(...)`,
 `job.mark_damage(...)`, `job.set_landmarks(...)`, `job.submit(...)`), so a host needs
@@ -37,7 +37,7 @@ images were shrunk to fit. An agent re-reads every reply on every turn, so a
 reply's text leaves out provenance, captions (drawn on the pictures), default
 values and repeated settings, keeps three decimals, and names sections by
 their short names (`s28` for `hbp-00173_262_902_1322__s28.png`), which every
-tool accepts. The full answer is saved in the job folder's `logs/replies/`.
+tool accepts.
 
 Calls the host makes together run together, side by side with each other and
 beside a script's writes, which take the job's lock.

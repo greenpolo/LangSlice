@@ -87,7 +87,7 @@ one to the other, and ends it sooner if its process is gone. Its writes
 ## The Export panel
 
 The panel lists the formats of LangSlice's export registry
-(`job/exports/formats.py`, those whose `group` is set, `GET exports`) under
+(`job/exports/formats.py`, its `MENU` rows, `GET exports`) under
 the headings of `GROUPS`, each with its one-line description, so a format
 added there appears in its group. What each format writes is in
 [file formats](../reference/file_formats.md).
