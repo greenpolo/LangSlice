@@ -3,13 +3,14 @@ forward field carries a section point to the placed atlas, the inverse field bac
 
 from __future__ import annotations
 
+import importlib
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import Protocol
 
 import cv2
 import numpy as np
 from PIL import Image
-from scipy.spatial import KDTree
 
 from langslice.core.geometry.image import map_coordinates
 from langslice.core.geometry.triangulation import PiecewiseAffine
@@ -26,6 +27,12 @@ class Warp(Protocol):
     def mm_per_px(self) -> float: ...
     @property
     def section_size(self) -> tuple[int, int]: ...
+
+
+class _Nearest(Protocol):
+    """SciPy's ``KDTree``, typed: the distance to and index of each point's nearest."""
+
+    def query(self, x: np.ndarray, /) -> tuple[np.ndarray, np.ndarray]: ...
 
 
 @dataclass(frozen=True)
@@ -86,7 +93,7 @@ def sample_field(field_mm: np.ndarray, coordinates_px: np.ndarray) -> np.ndarray
 
 def compose_forward(step_mm: np.ndarray, previous_mm: np.ndarray, mm_per_px: float) -> np.ndarray:
     """A step's forward field composed onto the previous one: p goes to p + w(p), then on."""
-    height, width, _ = cast("tuple[int, int, int]", step_mm.shape)
+    height, width = step_mm.shape[:2]
     xx, yy = _pixel_centres((width, height))
     moved = np.stack([xx + step_mm[..., 0] / mm_per_px, yy + step_mm[..., 1] / mm_per_px], -1)
     return step_mm + sample_field(previous_mm, moved)
@@ -201,7 +208,8 @@ def _sources_beyond(
     known = np.isfinite(targets).all(axis=1)
     if not known.any():
         return np.full_like(qx, BEYOND_GRID.nowhere), np.full_like(qy, BEYOND_GRID.nowhere)
-    _distance, nearest = KDTree(targets[known]).query(np.stack([qx, qy], axis=1))
+    tree_of: Callable[[np.ndarray], _Nearest] = importlib.import_module("scipy.spatial").KDTree
+    nearest = tree_of(targets[known]).query(np.stack([qx, qy], axis=1))[1]
     sx = px[known][nearest].astype(np.float64)
     sy = py[known][nearest].astype(np.float64)
     for _ in range(BEYOND_GRID.iterations):

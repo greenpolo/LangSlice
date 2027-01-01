@@ -137,14 +137,14 @@ def test_the_one_orientation_moves_pixels_where_the_renders_turn_them(
     shown = np.asarray(drawn)
     assert shown.shape[::-1] == turned(size, rotation)
     image = Image.grid((height, width), np.eye(3))
-    moved = AffineTransform(orientation_matrix(size, rotation, flip)).transform_points(
+    moved = AffineTransform(orientation_matrix(size, rotation, flip=flip)).transform_points(
         image.index_grid()
     )
     cols, rows = np.rint(moved[..., 0]).astype(int), np.rint(moved[..., 1]).astype(int)
     assert np.array_equal(shown[rows, cols], ids)
     on_fractions = pixel_fraction_map(turned(size, rotation)) @ orientation_matrix(
-        size, rotation, flip
+        size, rotation, flip=flip
     )
     assert np.allclose(
-        on_fractions, orientation_fractions(rotation, flip) @ pixel_fraction_map(size)
+        on_fractions, orientation_fractions(rotation, flip=flip) @ pixel_fraction_map(size)
     )

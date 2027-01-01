@@ -39,8 +39,7 @@ def plane_angles(normal: np.ndarray, atlas: BrainAtlas, plane: Plane) -> tuple[f
     ``ValueError`` beyond :data:`MAX_TILT_DEG`.
     """
     normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
-    unit = np.asarray(normal, dtype=np.float64)
-    unit = unit / np.linalg.norm(unit)
+    unit = np.asarray(normal, dtype=np.float64) / np.linalg.norm(normal)
     if unit[normal_axis] < 0:
         unit = -unit
     tilt = math.degrees(math.acos(min(1.0, float(unit[normal_axis]))))
@@ -61,26 +60,6 @@ def plane_angles(normal: np.ndarray, atlas: BrainAtlas, plane: Plane) -> tuple[f
     if miss > math.radians(1e-3):
         raise ValueError("the cutting angles do not reproduce the registered plane")
     return pitch, yaw
-
-
-def plane_position_mm(
-    origin_um: np.ndarray, normal: np.ndarray, atlas: BrainAtlas, plane: Plane
-) -> float:
-    """The position (atlas-native mm along the normal axis) at which the plane
-    through *origin_um* with physical *normal* crosses the volume's in-plane
-    centre.
-    """
-    normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
-    context = atlas_space_context(atlas)
-    res = np.asarray(context.resolution_um, dtype=np.float64)
-    shape = context.shape
-    n = np.asarray(normal, dtype=np.float64)
-    centre = (
-        n[row_axis] * (shape[row_axis] - 1) / 2.0 * res[row_axis]
-        + n[col_axis] * (shape[col_axis] - 1) / 2.0 * res[col_axis]
-    )
-    along = (float(n @ np.asarray(origin_um, dtype=np.float64)) - centre) / n[normal_axis]
-    return along / 1000.0
 
 
 @dataclass(frozen=True)
@@ -124,60 +103,61 @@ def placement_from_pixel_map(
         raise ValueError("pixel_to_atlas_um must be a finite 3x3 matrix")
     if not np.isfinite(file_um_per_px) or file_um_per_px <= 0:
         raise ValueError("the pixel size must be finite and positive")
+    cut, exact_normal = _cut_plane(matrix, atlas, plane, at)
+    planes = AtlasPlanes.at(atlas, plane, cut.position_mm, cut.pitch_deg, cut.yaw_deg)
+    native_to_um = planes.pixel_to_um()[:, [1, 0, 2]]
+    pinv = np.linalg.pinv(native_to_um[:, :2])
+    shift = pinv @ (matrix[:, 2] - native_to_um[:, 2])
+    file_to_native_rc = np.vstack([np.column_stack([pinv @ matrix[:, :2], shift]), [0, 0, 1]])
+    edges = ((-0.5, file_size[1] - 0.5), (-0.5, file_size[0] - 0.5))
+    corners = np.array([[row, col, 1.0] for row in edges[0] for col in edges[1]]).T
+    drawn = native_to_um @ file_to_native_rc @ corners
+    out_of_plane = float(np.abs(exact_normal @ (matrix @ corners - drawn)).max())
+    file_to_mm = np.linalg.inv(plane_px_per_mm(planes)) @ SWAP @ file_to_native_rc @ SWAP
+    turns = [(rotation, flip) for flip in (False, True) for rotation in ROTATIONS]
+    oriented = {
+        turn: file_to_mm @ np.linalg.inv(orientation_matrix(file_size, turn[0], flip=turn[1]))
+        for turn in turns
+    }
+    if orientation is None:
+        parts = {turn: decompose_affine(oriented[turn][:2]) for turn in turns}
+        rotation, flip = min(
+            turns, key=lambda turn: (parts[turn].mirrored, abs(parts[turn].rotation_deg), turn)
+        )
+    else:
+        rotation, flip = int(orientation[0]) % 360, bool(orientation[1])
+        if rotation not in ROTATIONS:
+            raise ValueError(f"rotation_deg must be one of {list(ROTATIONS)}")
+    shown = turned(file_size, rotation)
+    anchoring = anchoring_of(plane_px_per_mm(planes) @ oriented[rotation, flip], shown, planes)
+    return RecoveredPlacement(
+        plane=cut,
+        rotation_deg=rotation,
+        flip=flip,
+        fraction_to_plane_mm=anchoring,
+        physical=physical_of(anchoring, shown, file_um_per_px / 1000.0, planes),
+        out_of_plane_um=out_of_plane,
+    )
+
+
+def _cut_plane(
+    matrix: np.ndarray, atlas: BrainAtlas, plane: Plane, at: tuple[float, float, float] | None
+) -> tuple[SlicePlane, np.ndarray]:
+    """The plane *matrix* (pixel to atlas micrometres) lies in, or the fixed plane *at*, and its
+    physical normal; the position is where the plane crosses the volume's in-plane centre."""
     normal = np.cross(matrix[:, 0], matrix[:, 1])
     if np.linalg.norm(normal) <= 1e-12 * max(1.0, float(np.abs(matrix[:, :2]).max()) ** 2):
         raise ValueError("the map is degenerate (its image axes are parallel)")
     pitch, yaw = plane_angles(normal, atlas, plane) if at is None else (float(at[1]), float(at[2]))
     normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
-    exact_normal = build_rotation_matrix(pitch, yaw, row_axis=row_axis, col_axis=col_axis)[
-        :, normal_axis
+    rotation = build_rotation_matrix(pitch, yaw, row_axis=row_axis, col_axis=col_axis)
+    exact_normal = rotation[:, normal_axis]
+    if at is not None:
+        return SlicePlane(float(at[0]), pitch, yaw), exact_normal
+    context = atlas_space_context(atlas)
+    middle_um = [
+        (context.shape[axis] - 1) / 2.0 * context.resolution_um[axis] for axis in (0, 1, 2)
     ]
-    position = (
-        plane_position_mm(matrix[:, 2], exact_normal, atlas, plane) if at is None else float(at[0])
-    )
-    planes = AtlasPlanes.at(atlas, plane, position, pitch, yaw)
-    native_to_um = planes.pixel_to_um()[:, [1, 0, 2]]
-    pinv = np.linalg.pinv(native_to_um[:, :2])
-    file_to_native_rc = np.vstack(
-        [
-            np.column_stack([pinv @ matrix[:, :2], pinv @ (matrix[:, 2] - native_to_um[:, 2])]),
-            [0, 0, 1],
-        ]
-    )
-    width, height = file_size
-    corners = np.array(
-        [
-            [-0.5, -0.5, 1.0],
-            [-0.5, width - 0.5, 1.0],
-            [height - 0.5, -0.5, 1.0],
-            [height - 0.5, width - 0.5, 1.0],
-        ]
-    ).T
-    drawn = native_to_um @ file_to_native_rc @ corners
-    out_of_plane = float(np.abs(exact_normal @ (matrix @ corners - drawn)).max())
-    file_to_mm = np.linalg.inv(plane_px_per_mm(planes)) @ SWAP @ file_to_native_rc @ SWAP
-
-    def oriented(rotation: int, flip: bool) -> np.ndarray:
-        return file_to_mm @ np.linalg.inv(orientation_matrix(file_size, rotation, flip))
-
-    if orientation is not None:
-        chosen = (int(orientation[0]) % 360, bool(orientation[1]))
-        if chosen[0] not in ROTATIONS:
-            raise ValueError(f"rotation_deg must be one of {list(ROTATIONS)}")
-    else:
-        scored: list[tuple[bool, float, int, bool]] = []
-        for flip in (False, True):
-            for rotation in ROTATIONS:
-                parts = decompose_affine(oriented(rotation, flip)[:2])
-                scored.append((parts.mirrored, abs(parts.rotation_deg), rotation, flip))
-        chosen = min(scored)[2:]
-    shown = turned(file_size, chosen[0])
-    anchoring = anchoring_of(plane_px_per_mm(planes) @ oriented(*chosen), shown, planes)
-    return RecoveredPlacement(
-        plane=SlicePlane(float(position), float(pitch), float(yaw)),
-        rotation_deg=int(chosen[0]),
-        flip=bool(chosen[1]),
-        fraction_to_plane_mm=anchoring,
-        physical=physical_of(anchoring, shown, file_um_per_px / 1000.0, planes),
-        out_of_plane_um=out_of_plane,
-    )
+    centre = sum(exact_normal[axis] * middle_um[axis] for axis in (row_axis, col_axis))
+    along_um = (float(exact_normal @ matrix[:, 2]) - centre) / exact_normal[normal_axis]
+    return SlicePlane(along_um / 1000.0, pitch, yaw), exact_normal

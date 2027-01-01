@@ -269,7 +269,7 @@ def _file_detail(
             if warp is not None:
                 x, y = warp_source_points(warp, size, x, y)
             turn = orientation_matrix(
-                turned(size, record.rotation_deg), record.rotation_deg, record.flip
+                turned(size, record.rotation_deg), record.rotation_deg, flip=record.flip
             )
             on_file = AffineTransform(turn).inverse().transform_points(np.stack([x, y], axis=-1))
             width, height = (size[1], size[0]) if int(record.rotation_deg) % 180 else size

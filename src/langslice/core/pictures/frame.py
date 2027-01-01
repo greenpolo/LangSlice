@@ -77,7 +77,7 @@ def section_view(
         section_id,
         _grid(size, to_render),
         (int(render_size[0]), int(render_size[1])),
-        np.linalg.inv(orientation_fractions(rotation_deg, flip)),
+        np.linalg.inv(orientation_fractions(rotation_deg, flip=flip)),
         warp_key,
     )
 

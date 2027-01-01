@@ -9,10 +9,11 @@ import hashlib
 import json
 import os
 import zipfile
+from collections import UserList
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol, Self
 
 import numpy as np
 import numpy.typing as npt
@@ -84,7 +85,12 @@ class _Made:
     @property
     def matrix(self) -> np.ndarray:
         """2x3: fixed image grid pixels to native atlas pixels under the linear placement."""
-        return _matrix(self)
+        held = _as_registration(self)
+        record = self.reach.records.get(self.id)
+        stored = held.transform if isinstance(held, AffineFit) else record.transform
+        return placement_matrix(
+            self.reach, record, stored, position_mm=held.position_mm, angles=held.angles
+        )
 
     @property
     def map(self) -> np.ndarray:
@@ -92,7 +98,7 @@ class _Made:
         return affine_grid(self.matrix, self.section.fixed_size)
 
     @property
-    def summary(self) -> dict[str, Any]:
+    def summary(self) -> dict[str, JsonValue]:
         """The deformation's numbers; empty for a registration that holds none."""
         return {}
 
@@ -106,6 +112,23 @@ class _Made:
         """Keep the registration in the file *path* (:meth:`Registrations.save`)."""
         return Registrations([_as_registration(self)]).save(path)
 
+    def at(
+        self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
+    ) -> Self:
+        """The registration at another position and/or *angles*, which a write writes too;
+        refused for a displacement field, which holds on the plane it was made on."""
+        held = _as_registration(self)
+        if isinstance(held, FieldFit):
+            raise RefusedError(
+                "a displacement field holds on the plane it was made on: make it at a candidate "
+                "plane with section.deformation_from(..., position_mm=, angles=)",
+            )
+        return replace(
+            self,
+            position_mm=held.position_mm if position_mm is None else float(position_mm),
+            angles=held.angles if angles is None else (float(angles[0]), float(angles[1])),
+        )
+
 
 @dataclass(frozen=True, eq=False)
 class Move(_Made):
@@ -117,12 +140,6 @@ class Move(_Made):
     angles: tuple[float, float] | None = None
     kind: Literal["move"] = "move"
     note: str = ""
-
-    def at(
-        self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
-    ) -> Move:
-        """The move at another position and/or *angles*."""
-        return replace(self, **_plane(self, position_mm, angles))
 
 
 @dataclass(frozen=True, eq=False)
@@ -140,12 +157,6 @@ class AffineFit(_Made):
     def note(self) -> str:
         """The transform's note."""
         return str(self.transform.note or "")
-
-    def at(
-        self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
-    ) -> AffineFit:
-        """The transform at a candidate plane, which a write writes too."""
-        return replace(self, **_plane(self, position_mm, angles))
 
 
 @dataclass(frozen=True, eq=False)
@@ -181,19 +192,10 @@ class FieldFit(_Made):
         return field_record(self)
 
     @property
-    def summary(self) -> dict[str, Any]:
+    def summary(self) -> dict[str, JsonValue]:
         """``displacement_mm`` max and median over the placed atlas, ``fold_fraction``,
         ``flags``."""
         return self.warp.numbers.to_json()
-
-    def at(
-        self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
-    ) -> FieldFit:
-        """Refused: a displacement field holds on the plane it was made on."""
-        raise RefusedError(
-            "a displacement field holds on the plane it was made on: make it at a candidate "
-            "plane with section.deformation_from(..., position_mm=, angles=)",
-        )
 
 
 Registration = Move | AffineFit | FieldFit
@@ -202,27 +204,10 @@ Registration = Move | AffineFit | FieldFit
 REGISTRATIONS = (Move, AffineFit, FieldFit)
 
 
-def _plane(
-    held: Registration, position_mm: float | None, angles: Sequence[float] | None
-) -> dict[str, Any]:
-    return {
-        "position_mm": held.position_mm if position_mm is None else float(position_mm),
-        "angles": held.angles if angles is None else (float(angles[0]), float(angles[1])),
-    }
-
-
 def _as_registration(held: _Made) -> Registration:
-    assert isinstance(held, REGISTRATIONS)
-    return held
-
-
-def _matrix(made: _Made) -> np.ndarray:
-    held = _as_registration(made)
-    record = held.reach.records.get(held.id)
-    stored = held.transform if isinstance(held, AffineFit) else record.transform
-    return placement_matrix(
-        held.reach, record, stored, position_mm=held.position_mm, angles=held.angles
-    )
+    if isinstance(held, REGISTRATIONS):
+        return held
+    raise TypeError("a registration is a Move, an AffineFit or a FieldFit")
 
 
 def is_current(held: Registration, state: Stack) -> bool:
@@ -252,22 +237,6 @@ def placement_matrix(
     return frame.placement.pixels_to_plane(frame.spacing_mm)[:2]
 
 
-def checked_matrix(matrix: npt.ArrayLike) -> np.ndarray:
-    """*matrix* (2x3, or 3x3 with last row ``[0, 0, 1]``) as a 3x3; refused when degenerate or
-    not finite."""
-    given = np.asarray(matrix, dtype=np.float64)
-    if given.shape == (3, 3) and not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
-        raise RefusedError("3x3 matrix must be affine with bottom row [0, 0, 1]")
-    if given.shape not in ((2, 3), (3, 3)):
-        raise RefusedError(
-            "matrix is the 2x3 or 3x3 map from fixed image grid pixels to native atlas pixels",
-        )
-    held = np.vstack([given[:2], [0.0, 0.0, 1.0]])
-    if not np.isfinite(held).all() or abs(np.linalg.det(held[:2, :2])) < 1e-9:
-        raise RefusedError("the map is degenerate or not finite")
-    return held
-
-
 def matrix_registration(
     reach: Reach,
     record: SectionRecord,
@@ -278,12 +247,21 @@ def matrix_registration(
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
 ) -> AffineFit:
-    """The 2x3 map *matrix* (fixed image grid to native atlas pixels, at the candidate plane
-    when given) as the transform LangSlice stores."""
+    """The 2x3 or 3x3 map *matrix* (fixed image grid to native atlas pixels, at the candidate
+    plane when given) as the transform LangSlice stores; refused when degenerate."""
     from langslice.core.maps.section_maps import stored_affine
     from langslice.job.section import linear_frame
 
-    to_plane = checked_matrix(matrix)
+    given = np.asarray(matrix, dtype=np.float64)
+    if given.shape == (3, 3) and not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
+        raise RefusedError("3x3 matrix must be affine with bottom row [0, 0, 1]")
+    if given.shape not in ((2, 3), (3, 3)):
+        raise RefusedError(
+            "matrix is the 2x3 or 3x3 map from fixed image grid pixels to native atlas pixels",
+        )
+    to_plane = np.vstack([given[:2], [0.0, 0.0, 1.0]])
+    if not np.isfinite(to_plane).all() or abs(np.linalg.det(to_plane[:2, :2])) < 1e-9:
+        raise RefusedError("the map is degenerate or not finite")
     frame = linear_frame(reach, record, None, position_mm=position_mm, angles=angles)
     planes = frame.placement.on(reach.run.workspace.atlas)
     affine = stored_affine(to_plane, frame, planes, kind=SCRIPT_KIND, note=str(note or ""))
@@ -337,7 +315,6 @@ def map_registration(
             raise RefusedError(f"{record.id}: {what} has values that are not finite.")
         return np.array(array, dtype=np.float64)
 
-    plane = _plane_of(position_mm, angles)
     return FieldFit(
         record.id,
         digest or digest_now(reach, record),
@@ -346,19 +323,12 @@ def map_registration(
         note=str(note or "").strip(),
         start=start,
         parent=record.deformation_key if start == "current" else None,
-        position_mm=plane["position_mm"],
-        angles=plane["angles"],
+        position_mm=None if position_mm is None else float(position_mm),
+        angles=None if angles is None else (float(angles[0]), float(angles[1])),
         inverse_xy=checked(inverse_xy, "the inverse"),
         initial_xy=checked(initial_xy, "the initial map"),
         fit=fit,
     )
-
-
-def _plane_of(position_mm: float | None, angles: Sequence[float] | None) -> dict[str, Any]:
-    return {
-        "position_mm": None if position_mm is None else float(position_mm),
-        "angles": None if angles is None else (float(angles[0]), float(angles[1])),
-    }
 
 
 @dataclass(frozen=True)
@@ -372,11 +342,9 @@ class Failed:
     refusal: RefusedError
 
 
-SAVE_FORMAT = 4
-"""The layout :meth:`Registrations.save` writes; a file of another is refused."""
-
-
 class _Saved(BaseModel):
+    """What :meth:`Registrations.save` keeps of every registration."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     id: str
@@ -395,6 +363,8 @@ class _SavedAffine(_Saved):
 
 
 class _SavedField(_Saved):
+    """A field's facts; its residual over *linear* and its grids are arrays named by *index*."""
+
     kind: Literal["field"]
     index: int
     linear: list[list[float]]
@@ -402,6 +372,9 @@ class _SavedField(_Saved):
     start: Start
     parent: str | None
     fit: FitFacts | None
+
+
+_Item = Annotated[_SavedMove | _SavedAffine | _SavedField, Field(discriminator="kind")]
 
 
 class _SavedFailure(BaseModel):
@@ -414,10 +387,9 @@ class _SavedFailure(BaseModel):
     facts: dict[str, JsonValue]
 
 
-_Item = Annotated[_SavedMove | _SavedAffine | _SavedField, Field(discriminator="kind")]
-
-
 class _SavedFile(BaseModel):
+    """The header of a saved ``.npz``, layout 4 (a file of another is refused)."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     format: Literal[4]
@@ -426,7 +398,16 @@ class _SavedFile(BaseModel):
     failed: list[_SavedFailure]
 
 
-class Registrations(list[Registration]):
+class _Opened(Protocol):
+    """The job :meth:`Registrations.load` binds registrations to."""
+
+    @property
+    def folder(self) -> str: ...
+
+    def section(self, name: str, /) -> Section: ...
+
+
+class Registrations(UserList[Registration]):
     """The registrations an engine call made, in order, not written; :attr:`failed` holds the
     candidates that gave none. ``job.write(found)`` writes them, :meth:`save` keeps them in a
     file and :meth:`load` reads them back."""
@@ -447,7 +428,7 @@ class Registrations(list[Registration]):
         jobs = {str(Path(r.reach.run.job.layout.folder).resolve()) for r in self}
         arrays: dict[str, np.ndarray] = {}
         header = _SavedFile(
-            format=SAVE_FORMAT,
+            format=4,
             job=next(iter(jobs)) if len(jobs) == 1 else None,
             items=[_kept(at, registration, arrays) for at, registration in enumerate(self)],
             failed=[
@@ -465,11 +446,11 @@ class Registrations(list[Registration]):
         with partial.open("wb") as handle:
             arrays["header"] = np.array(header.model_dump_json())
             np.savez_compressed(handle, allow_pickle=False, **arrays)
-        os.replace(partial, target)
+        partial.replace(target)
         return target
 
     @classmethod
-    def load(cls, path: str | os.PathLike[str], job: Any) -> Registrations:
+    def load(cls, path: str | os.PathLike[str], job: _Opened) -> Registrations:
         """The registrations :meth:`save` kept in *path*, bound to *job* again; a file saved
         from another job is refused."""
         try:
@@ -495,17 +476,15 @@ class Registrations(list[Registration]):
 
 def _kept(at: int, held: Registration, arrays: dict[str, np.ndarray]) -> _Item:
     """*held* as :meth:`Registrations.save` keeps it, its arrays put in *arrays*."""
-    who: _Who = {
-        "id": held.id,
-        "digest": held.digest,
-        "position_mm": held.position_mm,
-        "angles": held.angles,
-    }
+    who: dict[str, object] = {"id": held.id, "digest": held.digest}
+    who |= {"position_mm": held.position_mm, "angles": held.angles}
     match held:
         case Move():
-            return _SavedMove(kind="move", **who)
+            return _SavedMove.model_validate({**who, "kind": "move"})
         case AffineFit():
-            return _SavedAffine(kind="affine", transform=held.transform, **who)
+            return _SavedAffine.model_validate(
+                {**who, "kind": "affine", "transform": held.transform}
+            )
         case FieldFit():
             linear, native = held.matrix, held.map
             residual = native - affine_grid(linear, native.shape[1::-1])
@@ -513,25 +492,10 @@ def _kept(at: int, held: Registration, arrays: dict[str, np.ndarray]) -> _Item:
             for name, grid in (("inverse", held.inverse_xy), ("initial", held.initial_xy)):
                 if grid is not None:
                     arrays[f"{name}_{at}"] = np.asarray(grid, dtype=np.float32)
-            return _SavedField(
-                kind="field",
-                index=at,
-                linear=linear.tolist(),
-                note=held.note,
-                start=held.start,
-                parent=held.parent,
-                fit=held.fit,
-                **who,
+            facts = {"note": held.note, "start": held.start, "parent": held.parent, "fit": held.fit}
+            return _SavedField.model_validate(
+                {**who, **facts, "kind": "field", "index": at, "linear": linear.tolist()}
             )
-
-
-class _Who(TypedDict):
-    """What every saved registration names."""
-
-    id: str
-    digest: str
-    position_mm: float | None
-    angles: tuple[float, float] | None
 
 
 def _read_back(item: _Item, arrays: dict[str, np.ndarray], reach: Reach) -> Registration:
@@ -545,23 +509,18 @@ def _read_back(item: _Item, arrays: dict[str, np.ndarray], reach: Reach) -> Regi
             )
         case _SavedField():
             residual = np.asarray(arrays[f"residual_{item.index}"], dtype=np.float64)
-            linear = np.asarray(item.linear, dtype=np.float64)
-
-            def grid(name: str) -> np.ndarray | None:
-                kept = arrays.get(f"{name}_{item.index}")
-                return None if kept is None else np.asarray(kept, dtype=np.float64)
-
+            grids = {name: arrays.get(f"{name}_{item.index}") for name in ("inverse", "initial")}
             return FieldFit(
                 item.id,
                 item.digest,
                 reach,
-                affine_grid(linear, residual.shape[1::-1]) + residual,
+                affine_grid(np.asarray(item.linear), residual.shape[1::-1]) + residual,
                 note=item.note,
                 start=item.start,
                 parent=item.parent,
                 position_mm=item.position_mm,
                 angles=item.angles,
-                inverse_xy=grid("inverse"),
-                initial_xy=grid("initial"),
+                inverse_xy=None if grids["inverse"] is None else grids["inverse"].astype(float),
+                initial_xy=None if grids["initial"] is None else grids["initial"].astype(float),
                 fit=item.fit,
             )

@@ -3,6 +3,7 @@ lock, and a band's temporaries fit the cache)."""
 
 from __future__ import annotations
 
+import itertools
 import os
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -50,7 +51,7 @@ def in_bands(work: Callable[[slice], _R], shape: tuple[int, int]) -> list[_R]:
     height, width = shape
     count = min(io_threads(), height) if height * width >= BANDS.least_pixels else 1
     bounds = np.linspace(0, height, max(1, count) + 1).astype(int).tolist()
-    return at_once(work, [slice(a, b) for a, b in zip(bounds[:-1], bounds[1:], strict=True)])
+    return at_once(work, list(itertools.starmap(slice, itertools.pairwise(bounds))))
 
 
 def joined(work: Callable[[slice], np.ndarray], shape: tuple[int, int]) -> np.ndarray:

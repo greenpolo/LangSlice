@@ -68,7 +68,7 @@ class RegistrationDoc:
 def section_entry(stack: Placed, record: SectionRecord) -> SectionEntry:
     """One section of ``registration.json``."""
     frame: SectionFrame | None = None
-    problem = placement_problem(stack.state, record)
+    problem = placement_problem(record)
     if problem is None:
         try:
             frame = section_frame(stack.state, stack.workspace, record)

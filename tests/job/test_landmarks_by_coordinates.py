@@ -33,9 +33,9 @@ def _coordinates(section: Any) -> list[dict[str, Any]]:
     width, height = section.fixed_size
     fractions = [pair.section_fraction_xy for pair in record.pairs]
     fixed_px = (
-        AffineTransform(orientation_fractions(record.rotation_deg, record.flip)).transform_points(
-            fractions
-        )
+        AffineTransform(
+            orientation_fractions(record.rotation_deg, flip=record.flip)
+        ).transform_points(fractions)
         * np.array([width, height])
         - 0.5
     )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections import Counter
 from collections.abc import Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,26 +29,6 @@ if TYPE_CHECKING:
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
-
-
-def trial_placement(
-    state: Stack,
-    record: SectionRecord,
-    position_mm: float | None,
-    angles: tuple[float, float] | None,
-) -> tuple[Stack, SectionRecord]:
-    """Copies of *state* and *record* with the section at a candidate plane, deformation dropped."""
-    moved = record.model_copy(
-        update={
-            "position_mm": record.position_mm if position_mm is None else float(position_mm),
-            "angles": record.angles if angles is None else (float(angles[0]), float(angles[1])),
-            "deformation": None,
-        }
-    )
-    trial = state.model_copy(
-        update={"slices": [moved if item.id == record.id else item for item in state.slices]}
-    )
-    return trial, moved
 
 
 @dataclass(frozen=True)
@@ -77,7 +57,14 @@ def field_record(fit: FieldFit) -> MappedWarp:
     if record is None or not is_current(fit, state):
         raise stale_refusal()
     if fit.position_mm is not None or fit.angles is not None:
-        state, record = trial_placement(state, record, fit.position_mm, fit.angles)
+        on_plane = {
+            "position_mm": record.position_mm if fit.position_mm is None else fit.position_mm,
+            "angles": record.angles if fit.angles is None else fit.angles,
+            "deformation": None,
+        }
+        record = record.model_copy(update=on_plane)
+        slices = [record if item.id == fit.id else item for item in state.slices]
+        state = state.model_copy(update={"slices": slices})
     try:
         frame = section_frame(state, workspace, record)
         previous = job.deformations.current(state, record) if fit.start == "current" else None
@@ -150,10 +137,13 @@ def damage_on_plane(
     return marked_on_plane(state, workspace, record, frame.placement.on(workspace.atlas))
 
 
-def _still_holds(record: SectionRecord, state: Stack, warp: MappedWarp) -> bool:
-    """Whether *record* still has the placement and parent deformation *warp* was built on."""
-    return record_store.linear_key(state, record) == warp.linear_key and (
-        warp.parent_key is None or record.deformation_key == warp.parent_key
+def _still_holds(job: Job, warp: MappedWarp) -> bool:
+    """Whether *warp*'s section still has the placement and parent deformation it was built on."""
+    record = job.state.by_id(warp.id)
+    return (
+        record is not None
+        and record_store.linear_key(job.state, record) == warp.linear_key
+        and (warp.parent_key is None or record.deformation_key == warp.parent_key)
     )
 
 
@@ -162,40 +152,29 @@ def _saved(job: Job, warp: MappedWarp) -> Path:
     return job.deformations.save(warp.id, warp.key, warp.record)
 
 
-def _saved_together(job: Job, warps: Sequence[MappedWarp]) -> dict[int, Future[Path]]:
-    """Save each warp that can be written on threads, by its place; a section named twice is
-    saved in turn."""
-    named = Counter(warp.id for warp in warps)
-    able = [
-        at
-        for at, warp in enumerate(warps)
-        if named[warp.id] == 1
-        and (record := job.state.by_id(warp.id)) is not None
-        and _still_holds(record, job.state, warp)
-    ]
-    at_once = min(len(able), io_threads())
-    if at_once <= 1:
-        return {}
-    with ThreadPoolExecutor(at_once, thread_name_prefix="save-warp") as pool:
-        return {at: pool.submit(_saved, job, warps[at]) for at in able}
-
-
 def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> list[FitSummary | RefusedError]:
     """Write each warp as its section's deformation, in one write block: its numbers, or why it
-    was not written. A warp made on ``current`` keeps the parent's steps before its own."""
+    was not written. A warp made on ``current`` keeps the parent's steps before its own. The
+    files of sections named once are saved on threads."""
+    named = Counter(warp.id for warp in warps)
     answers: list[FitSummary | RefusedError] = []
-    with job.writing():
-        folders = _saved_together(job, warps)
-        for at, warp in enumerate(warps):
+    with job.writing(), ThreadPoolExecutor(io_threads(), thread_name_prefix="save-warp") as pool:
+        saving = [
+            pool.submit(_saved, job, warp)
+            if named[warp.id] == 1 and _still_holds(job, warp)
+            else None
+            for warp in warps
+        ]
+        for warp, saved in zip(warps, saving, strict=True):
             record = job.state.by_id(warp.id)
-            if record is None or not _still_holds(record, job.state, warp):
+            if record is None or not _still_holds(job, warp):
                 answers.append(stale_refusal())
                 continue
             try:
-                if at in folders:
-                    folders[at].result()
-                else:
+                if saved is None:
                     _saved(job, warp)
+                else:
+                    saved.result()
             except (OSError, ValueError) as exc:
                 answers.append(RefusedError(str(exc)))
                 continue

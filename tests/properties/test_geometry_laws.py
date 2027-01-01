@@ -185,7 +185,7 @@ def test_a_triangulation_and_its_inverse_undo_each_other(
     the triangulation would leave one of out, are refused."""
     from scipy.spatial import QhullError
 
-    from langslice.core.geometry.triangulation import DegenerateMesh
+    from langslice.core.geometry.triangulation import DegenerateMeshError
 
     start = np.asarray(source)
     spread = float(np.ptp(start, axis=0).min())
@@ -194,7 +194,7 @@ def test_a_triangulation_and_its_inverse_undo_each_other(
     target = start + 0.01 * spread * np.asarray(moves)
     try:
         mesh = PiecewiseAffine(start, target)
-    except (DegenerateMesh, QhullError):
+    except (DegenerateMeshError, QhullError):
         assume(False)
         return
     assume(not mesh.folded.any())

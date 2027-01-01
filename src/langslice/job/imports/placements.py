@@ -173,7 +173,7 @@ def import_placements(
                 )
         matrix = pixel_map_on(fractions, shown)
         if oriented:
-            on_file = orientation_matrix(file_size, int(turn[0]), bool(turn[1]))
+            on_file = orientation_matrix(file_size, int(turn[0]), flip=bool(turn[1]))
             matrix = matrix @ SWAP @ on_file @ SWAP
         matched.append(_Matched(section_id, rule, entry, file_size, matrix, problems))
 

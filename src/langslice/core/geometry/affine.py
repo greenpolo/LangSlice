@@ -46,7 +46,7 @@ def pixel_fraction_map(
     return np.array([[sx, 0.0, x0 + 0.5 * sx], [0.0, sy, y0 + 0.5 * sy], [0.0, 0.0, 1.0]])
 
 
-def orientation_matrix(size: tuple[int, int], rotation_deg: int, flip: bool) -> np.ndarray:
+def orientation_matrix(size: tuple[int, int], rotation_deg: int, *, flip: bool) -> np.ndarray:
     """3x3: pixel centres of an unturned render of *size* onto the render turned (PIL's
     counter-clockwise quarter turns) and then flipped."""
     width, height = float(size[0]), float(size[1])
@@ -73,10 +73,10 @@ def turned(size: tuple[int, int], rotation_deg: int) -> tuple[int, int]:
     return (size[1], size[0]) if int(rotation_deg) % 180 == 90 else (size[0], size[1])
 
 
-def orientation_fractions(rotation_deg: int, flip: bool) -> np.ndarray:
+def orientation_fractions(rotation_deg: int, *, flip: bool) -> np.ndarray:
     """3x3: :func:`orientation_matrix` on fractions (0 to 1 edge to edge)."""
     unit = pixel_fraction_map((1, 1))
-    return unit @ orientation_matrix((1, 1), rotation_deg, flip) @ np.linalg.inv(unit)
+    return unit @ orientation_matrix((1, 1), rotation_deg, flip=flip) @ np.linalg.inv(unit)
 
 
 def resize_long_edge(image: Image.Image, long_edge: int) -> Image.Image:
@@ -94,23 +94,20 @@ def resize_long_edge(image: Image.Image, long_edge: int) -> Image.Image:
 
 @dataclass(frozen=True)
 class AffineParts:
-    """A 2x3 affine as :func:`decompose_affine` reads it, rounded; the shifts are the input's
-    own ``tx``/``ty``."""
+    """A 2x3 affine's linear part as :func:`decompose_affine` reads it, rounded."""
 
     rotation_deg: float
     scale_x: float
     scale_y: float
     shear: float
-    translate_x_frac: float
-    translate_y_frac: float
     mirrored: bool
 
 
 def decompose_affine(matrix: npt.ArrayLike) -> AffineParts:
-    """A 2x3 affine as rotation, scales, shear and shift: ``M = R(rotation) . [[sx, shear*sx],
-    [0, sy]]`` by QR, ``scale_y`` negative exactly when it mirrors."""
+    """A 2x3 affine's linear part as rotation, scales and shear: ``M = R(rotation) . [[sx,
+    shear*sx], [0, sy]]`` by QR, ``scale_y`` negative exactly when it mirrors."""
     values = np.asarray(matrix, dtype=np.float64).reshape(2, 3)
-    (a, b, tx), (c, d, ty) = values[0], values[1]
+    (a, b, _tx), (c, d, _ty) = values[0], values[1]
     scale_x = float(math.hypot(a, c))
     determinant = float(a * d - b * c)
     rotation = math.degrees(math.atan2(-c, a)) if scale_x > 0 else 0.0
@@ -121,7 +118,5 @@ def decompose_affine(matrix: npt.ArrayLike) -> AffineParts:
         scale_x=round(scale_x, 4),
         scale_y=round(scale_y, 4),
         shear=round(shear, 4),
-        translate_x_frac=round(float(tx), 4),
-        translate_y_frac=round(float(ty), 4),
         mirrored=determinant < 0,
     )

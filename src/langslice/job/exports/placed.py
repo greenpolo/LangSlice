@@ -192,7 +192,7 @@ def placed_records(
     for record in stack.state.in_order():
         if sections and record.id not in sections:
             continue
-        problem = placement_problem(stack.state, record)
+        problem = placement_problem(record)
         if problem is None:
             records.append(record)
         else:

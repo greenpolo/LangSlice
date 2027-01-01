@@ -362,7 +362,7 @@ def framed_window(
     (width, height), _factor = ws.working_size(record.id)
     x0, y0, x1, y1 = (float(v) for v in window)
     to_file = AffineTransform(
-        np.linalg.inv(orientation_fractions(record.rotation_deg, record.flip))
+        np.linalg.inv(orientation_fractions(record.rotation_deg, flip=record.flip))
     )
     corners = to_file.transform_points([[x0, y0], [x1, y1]])
     file_w, file_h = ws.file_size(record.id)

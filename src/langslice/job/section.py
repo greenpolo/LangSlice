@@ -19,7 +19,7 @@ from langslice.core.geometry.transforms import (
     Transform,
     as_affine,
 )
-from langslice.core.maps.section_maps import render_sizes, section_grid
+from langslice.core.maps.section_maps import section_grid
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.cells import DENSITY
@@ -142,7 +142,7 @@ class Section:
     @property
     def file_size(self) -> tuple[int, int]:
         """The image file's full-resolution ``(width, height)`` (a slide's scene's)."""
-        width, height = render_sizes(self._at.run.workspace, self.id).file_size
+        width, height = self._at.run.workspace.file_size(self.id)
         return int(width), int(height)
 
     @property
@@ -376,7 +376,7 @@ class Section:
             raise RefusedError(str(exc)) from exc
         except (OSError, KeyError) as exc:
             raise RefusedError(f"{self.id}: {exc}") from exc
-        working = self._grid(render_sizes(run.workspace, self.id).working_size, "stored")
+        working = self._grid(run.workspace.working_size(self.id)[0], "stored")
         fixed = self._grid(None, "fixed")
         held = working.with_array(plane.astype(np.float32))
         return fixed.with_array(resampled(held, AffineTransform.identity(2), fixed))
@@ -393,7 +393,12 @@ class Section:
         held = self.file_size if size is None else size
         grid_space = "oriented" if space == "oriented" else "stored"
         return section_grid(
-            held, (width, height), self.rotation_deg, self.flip, space=grid_space, spacing_mm=step
+            held,
+            (width, height),
+            self.rotation_deg,
+            flip=self.flip,
+            space=grid_space,
+            spacing_mm=step,
         )
 
     def transform_points(
@@ -461,7 +466,7 @@ class Section:
 
         record = self._record()
         state = self._at.run.state
-        problem = placement_problem(state, record)
+        problem = placement_problem(record)
         if problem is not None:
             raise RefusedError(f"{record.id}: {problem}")
         return section_frame(state, self._at.run.workspace, record)

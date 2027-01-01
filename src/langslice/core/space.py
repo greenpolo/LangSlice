@@ -23,9 +23,8 @@ def shown_transposed(plane: Plane) -> bool:
 
 def as_plane(text: str) -> Plane:
     """Return *text* as a cutting plane; ``ValueError`` names the three when it is none."""
-    for plane in PLANES:
-        if text == plane:
-            return plane
+    if text in PLANES:
+        return text
     raise ValueError(f"Unsupported plane {text!r}; expected one of {PLANES}")
 
 
@@ -87,7 +86,7 @@ def space_context(
     if space.origin_string[ap_axis_index] != "a":
         raise ValueError(
             f"Atlas '{atlas_name}' orientation '{space.origin_string}' is not supported. "
-            + "LangSlice requires the AP axis to increase from anterior to posterior."
+            "LangSlice requires the AP axis to increase from anterior to posterior."
         )
     return AtlasSpaceContext(
         atlas_name=atlas_name,
