@@ -123,7 +123,7 @@ stays:
 |---|---|
 | `snapshot` | Save every section's position, cutting angles, orientation, transform and deformation to `scratch/review/snapshot-<time>.json`, before the fix (`result.snapshot`) |
 | `compare SNAPSHOT` | Draw each section that differs from the snapshot twice, the `look` overlay as it stands and as the snapshot held it, without captions, as `<section>-A.png` and `-B.png` in `scratch/review/pairs-<time>/`, the order of each pair chosen at random (`result.pairs`); `result.judge` is the judging reviewer's prompt, `result.key` which letter is the section as it stands (for the main session alone), `result.unchanged` the sections the fix left alone. Writes nothing to the job |
-| `put-back SNAPSHOT SECTION ...` | Put those sections back as the snapshot held them, as one write their histories list (`put_back`); a section whose snapshot deformation is no longer in the job folder is refused on its row |
+| `put-back SNAPSHOT SECTION ...` | Put those sections back as the snapshot held them, as one write (`put_back`); a section whose snapshot deformation is no longer in the job folder is refused on its row |
 
 The register-brain skill holds the round: critique, snapshot, the fix, compare,
 judge, put-back, at most `rounds` times.

@@ -253,11 +253,20 @@ SCRIPT_WAIT = (
 )
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service the machine's agents "
-    "share, up to {slots} fits on the GPU at once: one call over many sections costs less than "
-    "many calls. Wrap torch work of your own in `with langslice.gpu_turn(device):`. Elastix "
+    "share{slots}: one call over many sections costs less than many calls. Wrap torch work of "
+    "your own in `with langslice.gpu_turn(device):`. Elastix "
     "runs on the CPU and is quick; FireANTs and SPOmiAlign run on torch and take many times "
     "longer without a GPU."
 )
+GPU_SHARE = ", up to {count} {fits} on the GPU at once"
+
+
+def gpu_share(slots: int, *, gpu: bool) -> str:
+    """The clause of :data:`SCRIPT_MACHINE` on the service's GPU slots: none without a GPU,
+    where a fit takes no slot."""
+    return GPU_SHARE.format(count=slots, fits="fit" if slots == 1 else "fits") if gpu else ""
+
+
 SCRIPT_FILES = (
     "- Keep your scripts in `{scripts}` and your other files in `{scratch}`; `{card}` describes "
     "the job folder's files."

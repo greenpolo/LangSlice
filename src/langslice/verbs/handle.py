@@ -510,7 +510,7 @@ class JobHandle:
     def submit(
         self, summary: str, notes: Sequence[str] = (), interval_breaks: Sequence[str] = ()
     ) -> Submitted:
-        """End the run. Call once, last.
+        """Finish this brain: call it last, once its registration is written (again after a fix).
 
         Args:
           summary: 1-2 sentences on what you did.
