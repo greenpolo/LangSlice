@@ -37,27 +37,19 @@ print(json.dumps({
 
 def opened(cache: Path) -> dict[str, object]:
     env = {**os.environ, "LANGSLICE_ATLAS_CACHE": str(cache)}
-    result = subprocess.run(
-        [sys.executable, "-c", SCRIPT, ATLAS_NAME],
-        capture_output=True,
-        text=True,
-        timeout=300,
-        check=False,
-        env=env,
-    )
+    run = [sys.executable, "-c", SCRIPT, ATLAS_NAME]
+    result = subprocess.run(run, capture_output=True, text=True, check=False, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
 def test_a_second_process_opens_the_same_atlas_without_brainglobe(tmp_path: Path) -> None:
     real = atlas_or_skip()
-
-    first = opened(tmp_path / "atlas-cache")
-    second = opened(tmp_path / "atlas-cache")
-
-    assert first.pop("brainglobe") is True
-    assert second.pop("brainglobe") is False
+    first, second = opened(tmp_path / "atlas-cache"), opened(tmp_path / "atlas-cache")
+    assert (first.pop("brainglobe"), second.pop("brainglobe")) == (True, False)
     assert second == first
-    assert second["count"] == len(real.structures)
-    assert second["shape"] == list(real.shape)
-    assert second["resolution"] == list(real.resolution)
+    assert (second["count"], second["shape"], second["resolution"]) == (
+        len(real.structures),
+        list(real.shape),
+        list(real.resolution),
+    )

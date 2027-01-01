@@ -61,35 +61,25 @@ def _path(slide: Slide) -> Path:
 
 
 @pytest.mark.parametrize("slide", SLIDES, ids=lambda slide: Path(slide.file).suffix)
-def test_a_real_slide_lists_its_sections_as_its_scanner_wrote_them(slide: Slide) -> None:
-    """The sections, the first one's size, its channel count and names, and its pixel size."""
-    reader = open_slide(_path(slide))
-    try:
-        scenes = section_scenes(reader.scenes)
-    finally:
-        reader.close()
-    assert len(scenes) == slide.sections
-    first = scenes[0]
-    assert first.size == slide.first_size
-    assert len(first.channels) == len(slide.channels)
-    assert all(
-        not want or got == want for got, want in zip(first.channels, slide.channels, strict=True)
-    )
-    assert first.pixel_size_um == pytest.approx(slide.pixel_size_um, rel=5e-3)
-    if slide.first_name:
-        assert first.name == slide.first_name
-
-
-@pytest.mark.parametrize("slide", SLIDES, ids=lambda slide: Path(slide.file).suffix)
-def test_a_real_slide_s_smallest_section_converts_to_what_its_reader_reads(
+def test_a_real_slide_reads_as_its_scanner_wrote_it_and_converts_to_what_its_reader_reads(
     slide: Slide, tmp_path: Path
 ) -> None:
-    """The converted file holds the reader's pixels (JPEG-close for RGB; one channel as one
-    plane), at the slide's pixel size."""
+    """The sections, the first one's size, channels and pixel size; and the smallest section's
+    converted file holding the reader's pixels (JPEG-close for RGB; one channel as one plane) at
+    the slide's pixel size."""
     path = _path(slide)
     reader = open_slide(path)
     try:
         scenes = section_scenes(reader.scenes)
+        first = scenes[0]
+        assert (len(scenes), first.size) == (slide.sections, slide.first_size)
+        assert len(first.channels) == len(slide.channels)
+        assert all(
+            not want or got == want
+            for got, want in zip(first.channels, slide.channels, strict=True)
+        )
+        assert first.pixel_size_um == pytest.approx(slide.pixel_size_um, rel=5e-3)
+        assert not slide.first_name or first.name == slide.first_name
         scene = min(scenes, key=lambda item: item.size[0] * item.size[1])
         if scene.size[0] * scene.size[1] > LARGEST_CONVERTED_PX:
             pytest.skip(f"{slide.file}: its smallest section is too big to convert here")
