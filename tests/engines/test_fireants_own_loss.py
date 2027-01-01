@@ -24,8 +24,10 @@ from tests.allen_slab import (
 
 def _information_loss(moving: np.ndarray, fixed: np.ndarray) -> float:
     """LangSlice's mutual information term of *moving* against *fixed*, every pixel compared."""
-    torch = import_fireants()
-    loss = _channel_loss(torch, [("mutual_information", 1.0)], 5)
+    import_fireants()
+    import torch
+
+    loss = _channel_loss([("mutual_information", 1.0)], 5)
     mask = torch.ones((1, 1, *fixed.shape))
     pred = torch.cat([torch.from_numpy(moving[None, None].astype(np.float32)), mask], 1)
     target = torch.cat([torch.from_numpy(fixed[None, None].astype(np.float32)), mask], 1)

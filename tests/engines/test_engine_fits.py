@@ -82,8 +82,8 @@ def test_the_bspline_and_fireants_recover_the_known_field_on_the_channel_that_ho
         for method in (bspline, syn):
             alone, both = registered(section, method, **flat), registered(section, method, **paired)
             assert not alone.failed and not both.failed, (alone.failed, both.failed)
-            assert np.allclose((alone[0].map - native)[(90, 96)], 0.0, atol=0.05)
-            bent = (both[0].map - native)[(90, 96)]
+            assert np.allclose((alone[0].map - native)[90, 96], 0.0, atol=0.05)
+            bent = (both[0].map - native)[90, 96]
             assert bent[0] > 0.3 and (method is syn or bent == pytest.approx([1.8, 0.6], abs=0.5))
         assert job.write(warped).ok
         brief = registered(
@@ -91,6 +91,6 @@ def test_the_bspline_and_fireants_recover_the_known_field_on_the_channel_that_ho
         )
         full = fireants(section)
         assert not brief.failed and not full.failed, (brief.failed, full.failed)
-        short, long = (brief[0].map - native)[(90, 96)], (full[0].map - native)[(90, 96)]
-        assert long == pytest.approx(BUMPS[(90, 96)], abs=0.5)
+        short, long = (brief[0].map - native)[90, 96], (full[0].map - native)[90, 96]
+        assert long == pytest.approx(BUMPS[90, 96], abs=0.5)
         assert long[0] > 0.3 and np.linalg.norm(long) > 3 * np.linalg.norm(short)

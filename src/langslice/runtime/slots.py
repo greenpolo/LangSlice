@@ -181,14 +181,6 @@ def gpu_room(device: object = GPU_DEVICE) -> int | None:
 
 
 @contextlib.contextmanager
-def capturing_graph() -> Generator[None, None, None]:
-    """Hold while this thread captures a CUDA graph: freeing GPU memory or making a cuFFT plan
-    in another thread meanwhile fails the capture (:func:`making_fft_plans`)."""
-    with _GRAPH_CAPTURE:
-        yield
-
-
-@contextlib.contextmanager
 def making_fft_plans(device: object = GPU_DEVICE) -> Generator[None, None, None]:
     """Hold while this thread runs an FFT of a size *device* may not have planned yet (cuFFT
     plans at the first FFT of each size); nothing to wait for on the CPU."""

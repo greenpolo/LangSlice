@@ -21,7 +21,7 @@ RETRY_S = 1.0
 RETRY_POLL_S = 0.02
 FILE_PERMISSIONS = 0o644
 
-Json: TypeAlias = None | bool | int | float | str | Sequence["Json"] | Mapping[str, "Json"]
+Json: TypeAlias = bool | int | float | str | Sequence["Json"] | Mapping[str, "Json"] | None
 
 
 def retried(operation: Callable[[], Result]) -> Result:
@@ -48,18 +48,17 @@ def atomic_file(
 ) -> Generator[IO[Any], None, None]:
     """Write *path* through a temporary file of its own and a rename, so a reader never sees half
     a file; the file is left as it was when the block raises. ``"w"`` writes UTF-8 with LF."""
-    directory = os.path.dirname(os.path.abspath(path))
-    os.makedirs(directory, exist_ok=True)
+    directory = Path(path).absolute().parent
+    directory.mkdir(parents=True, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(dir=directory, suffix=".tmp")
     try:
         encoding, newline = (None, None) if mode == "wb" else ("utf-8", "\n")
         with os.fdopen(fd, mode, encoding=encoding, newline=newline) as handle:
             yield handle
-        os.chmod(tmp_path, FILE_PERMISSIONS)
+        Path(tmp_path).chmod(FILE_PERMISSIONS)
         replace_file(tmp_path, path)
     except BaseException:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
+        Path(tmp_path).unlink(missing_ok=True)
         raise
 
 

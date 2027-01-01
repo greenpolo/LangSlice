@@ -290,7 +290,7 @@ def write_dmc_brainmap(stack: Placed) -> Written:
     animal = Path(workspace.image_folder).name or "animal"
     folder = stack.out / "dmc_brainmap" / animal
     channel_folder = folder / "sharpy_track" / DMC_CHANNEL
-    rows = executor.map(
+    rows = executor.parallel_map(
         lambda record: _row(stack, frame, record), state.in_order(), cost=executor.Cost(cpu=0)
     )
     names = sorted([row.filename for row in rows if row.image is not None], key=natural_key)

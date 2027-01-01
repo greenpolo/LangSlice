@@ -29,7 +29,7 @@ def matched_to_itself(*_given: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]
 
 def _stand_in(monkeypatch: pytest.MonkeyPatch, load: Any) -> None:
     monkeypatch.setenv("LANGSLICE_SERVICE", "off")
-    monkeypatch.setattr(engine.executor, "kept", lambda key, made: made())
+    monkeypatch.setattr(engine.executor, "kept", lambda _key, made: made())
     monkeypatch.setattr(engine, "load_matcher", load)
     monkeypatch.setattr(engine, "ranked_matches", matched_to_itself)
 
@@ -60,7 +60,7 @@ def test_a_warp_from_the_linear_placement_replaces_the_one_held(
         residual = np.zeros((*pair.pair.target.shape[:2], 2), np.float32)
         return engine.WarpFit(pairs=matches, matrix=np.eye(3)[:2], residual=residual)
 
-    monkeypatch.setattr(api, "_load", lambda device: None)
+    monkeypatch.setattr(api, "_load", lambda _device: None)
     monkeypatch.setattr(api, "_run", run)
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST])
@@ -87,7 +87,7 @@ def test_a_warp_from_the_linear_placement_replaces_the_one_held(
 def test_a_section_that_fails_leaves_the_others_and_own_pixels_fit_as_named(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _stand_in(monkeypatch, lambda device: object())
+    _stand_in(monkeypatch, lambda _device: object())
     with slab_job(positions=POSITIONS) as job:
         place_affine(job, [FIRST, SECOND])
         made = engines.spomialign(

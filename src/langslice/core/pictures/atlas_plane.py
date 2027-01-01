@@ -182,6 +182,28 @@ def atlas_image_picture(
     return Image.fromarray(np.clip(total, 0, 255).astype(np.uint8), mode="RGB")
 
 
+def _brain_box(
+    planes: AtlasPlanes, picture: Image.Image, labels: np.ndarray, position_mm: float
+) -> tuple[int, int, int, int]:
+    """The crop box of the brain on *picture*: its root mask, else its labels."""
+    try:
+        mask = brain_mask(planes, picture.size) > 0
+    except IMAGE_FAILURES as exc:
+        logger.warning(
+            "atlas at %.3f mm: framed by its labels, no root mask (%s)", position_mm, exc
+        )
+        mask = labels > 0
+    return mask_box(picture.size, mask) or (0, 0, picture.width, picture.height)
+
+
+def _zoomed_box(
+    box: tuple[int, int, int, int], fractions: tuple[float, ...]
+) -> tuple[int, int, int, int]:
+    """The part of *box* that *fractions* of it name."""
+    inner = zoom_box(fractions, (box[2] - box[0], box[3] - box[1]))
+    return (box[0] + inner[0], box[1] + inner[1], box[0] + inner[2], box[1] + inner[3])
+
+
 def framed_atlas(
     ws: Workspace,
     state: Stack,
@@ -194,7 +216,6 @@ def framed_atlas(
     """The atlas at *look*'s position and *angles*, framed to the brain, with its layers and
     lines: at most its long edge and never past the plane's voxels, or at exactly *um_per_px*.
     *zoom_px* is a window in pixels of the unzoomed picture."""
-    position_mm = look.position_mm
 
     def sized(picture: Image.Image) -> Image.Image:
         if um_per_px is not None:
@@ -207,36 +228,32 @@ def framed_atlas(
     channels = atlas_channels(ws, look.atlas_layers)
     lines = BORDERS in channels
     if atlas_images_of(ws, channels) == (TEMPLATE,) and not lines and not zoom_px:
-        whole = atlas_plane(ws, state, position_mm, frame=True, angles=(pitch, yaw))
+        whole = atlas_plane(ws, state, look.position_mm, frame=True, angles=(pitch, yaw))
         return whole.cropped(sized(whole.image))
-    planes = _planes(ws, state, position_mm, (pitch, yaw))
+    planes = _planes(ws, state, look.position_mm, (pitch, yaw))
     labels = np.asarray(planes.sample(ANNOTATION))
-    picture = atlas_image_picture(ws, state, channels, position_mm, (pitch, yaw))
+    picture = atlas_image_picture(ws, state, channels, look.position_mm, (pitch, yaw))
     if picture is None:
         picture = template_picture(planes)
     native = (labels.shape[1], labels.shape[0])
     if picture.size != native:
         picture = picture.resize(native, Image.Resampling.BILINEAR)
-    try:
-        mask = brain_mask(planes, picture.size) > 0
-    except IMAGE_FAILURES as exc:
-        logger.warning(
-            "atlas at %.3f mm: framed by its labels, no root mask (%s)", position_mm, exc
-        )
-        mask = labels > 0
-    box = mask_box(picture.size, mask) or (0, 0, picture.width, picture.height)
+    box = _brain_box(planes, picture, labels, look.position_mm)
     if zoom_px:
-        whole = sized(picture.crop(box)).size
-        inner = zoom_box(zoom_fractions(zoom_px, whole), (box[2] - box[0], box[3] - box[1]))
-        box = (box[0] + inner[0], box[1] + inner[1], box[0] + inner[2], box[1] + inner[3])
+        box = _zoomed_box(box, zoom_fractions(zoom_px, sized(picture.crop(box)).size))
     cropped = picture.crop(box)
-    frame = atlas_frame(state.plane, SlicePlane(float(position_mm), pitch, yaw), picture.size)
+    frame = atlas_frame(state.plane, SlicePlane(float(look.position_mm), pitch, yaw), picture.size)
     shown = Rendered(picture, frame).cropped(sized(cropped).convert("RGB"), box)
     if not lines:
         return shown
     canvas = np.asarray(shown.image, dtype=np.uint8).copy()
     context = region_outlines(
-        ws.atlas, position_mm, depth=look.depth, plane=state.plane, pitch_deg=pitch, yaw_deg=yaw
+        ws.atlas,
+        look.position_mm,
+        depth=look.depth,
+        plane=state.plane,
+        pitch_deg=pitch,
+        yaw_deg=yaw,
     )
     at = Placing(origin=(box[0], box[1]), factor=shown.image.width / float(cropped.width))
     line, casing = cased_coverage(canvas.shape, context, look.border_thickness, at)

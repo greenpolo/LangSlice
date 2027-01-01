@@ -499,7 +499,7 @@ def _opened(
     """The sections whose image can be read, the others, and the zip's image mode: RGB when
     every one is an 8-bit colour page, else each channel apart with its default limits;
     refused when none can be read."""
-    opened = executor.map(
+    opened = executor.parallel_map(
         lambda record: Shown.open(workspace, record), records, cost=executor.Cost(cpu=0)
     )
     skipped = [item for item in opened if isinstance(item, Skipped)]
@@ -522,7 +522,7 @@ def _opened(
         planes = workspace.section_channels(item.record.id)[1]
         return replace(item, limits=auto_limits(list(planes)))
 
-    return executor.map(with_limits, shown, cost=executor.Cost(cpu=0)), skipped, "channels"
+    return executor.parallel_map(with_limits, shown, cost=executor.Cost(cpu=0)), skipped, "channels"
 
 
 def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str]) -> Written:
@@ -537,7 +537,9 @@ def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str])
     cost = sections_cost(max(item.memory_bytes for item in shown))
     ontology = stack.workspace.atlas.ontology
     levels = detail_levels(ontology)
-    borders = executor.map(lambda item: _borders(item, layers, ontology, levels), shown, cost=cost)
+    borders = executor.parallel_map(
+        lambda item: _borders(item, layers, ontology, levels), shown, cost=cost
+    )
     channels = _channels(shown, mode)
     final, *others = layers
     label = "Before warp" if not others else f"{final.label}, before warp"
@@ -650,7 +652,7 @@ def _tiles(
     blocks = [(bx, by) for by in range(rows) for bx in range(columns)]
     batch = min(VIEWER_ZIP.max_workers, executor.workers_for(len(blocks), cost))
     for start in range(0, len(blocks), batch):
-        made = executor.map(
+        made = executor.parallel_map(
             lambda at: section.block(at, keep, encode), blocks[start : start + batch], cost=cost
         )
         for entries, x0, y0, part in made:

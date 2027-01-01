@@ -238,7 +238,9 @@ def each_section(
 
     done: list[tuple[SectionRecord, _T]] = []
     skipped: list[Skipped] = []
-    for record, outcome in zip(records, executor.map(one, records, cost=cost), strict=True):
+    for record, outcome in zip(
+        records, executor.parallel_map(one, records, cost=cost), strict=True
+    ):
         if isinstance(outcome, Skipped):
             skipped.append(outcome)
         else:

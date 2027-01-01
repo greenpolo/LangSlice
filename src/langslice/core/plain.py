@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable
-from typing import ParamSpec, TypeVar, cast
+from typing import ParamSpec, TypeVar
 
 import numpy as np
 
@@ -15,7 +15,7 @@ _R = TypeVar("_R")
 
 def plain(value: object) -> object:
     """*value*, a numpy scalar turned into the Python number it holds."""
-    return value.item() if isinstance(value, np.generic) else value
+    return np.asarray(value).item() if issubclass(type(value), np.generic) else value
 
 
 def plain_numbers(function: Callable[_P, _R]) -> Callable[_P, _R]:
@@ -25,6 +25,7 @@ def plain_numbers(function: Callable[_P, _R]) -> Callable[_P, _R]:
     def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
         plain_args = [plain(value) for value in args]
         plain_kwargs = {name: plain(value) for name, value in kwargs.items()}
-        return cast("Callable[..., _R]", function)(*plain_args, **plain_kwargs)
+        unchecked: Callable[..., _R] = function
+        return unchecked(*plain_args, **plain_kwargs)
 
     return wrapper

@@ -386,9 +386,7 @@ def framed_window(
     to_render = np.array(
         [[render[0], 0.0, -0.5], [0.0, render[1], -0.5], [0.0, 0.0, 1.0]]
     ) @ pixel_fraction_map((cols, rows), (x0, y0, x1, y1))
-    view = section_view(
-        record.id, record.rotation_deg, record.flip, (cols, rows), to_render, render
-    )
+    view = section_view(record, (cols, rows), to_render, render)
     return Rendered(Image.fromarray(found.rgb), Frame((cols, rows), section=view)), found.enlarged
 
 

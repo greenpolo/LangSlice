@@ -4,6 +4,7 @@ with the answers they give in the caller's own process."""
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -79,7 +80,7 @@ def test_a_task_runs_in_the_service_which_says_what_it_fits_on_without_torch_her
     there = executor.run(os.getpid)
     assert there != os.getpid() and executor.run(os.getpid) == there
     with pytest.raises(RefusedError, match="initial_transform"):
-        executor.run(check_matching, "none", None, 1)
+        executor.run(functools.partial(check_matching, "none", None, 1))
     assert (running_service / f"address-{build()}.json").exists()
     with slots.turn("cpu", 1):
         assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == {"cpu"}
@@ -94,7 +95,11 @@ def test_a_task_runs_in_the_service_which_says_what_it_fits_on_without_torch_her
         child_environment({"PYTHONPATH": "elsewhere"})["PYTHONPATH"].split(os.pathsep)[0] == first
     )
     counted = subprocess.run(
-        [sys.executable, "-c", COUNTING], capture_output=True, text=True, env=child_environment()
+        [sys.executable, "-c", COUNTING],
+        capture_output=True,
+        text=True,
+        env=child_environment(),
+        check=False,
     )
     assert counted.returncode == 0, counted.stdout + counted.stderr
     ours = str(Path(langslice.__file__).resolve())
@@ -111,7 +116,7 @@ class Served:
     parallel_fits: int = 1
 
     def register(self, fixed: Image, moving: Image, **slots: Any) -> RegistrationResult:
-        step = executor.run(Served.step, self, cost=executor.Cost(cpu=0))
+        step = executor.run(self.step, cost=executor.Cost(cpu=0))
         return RegistrationResult(after_initial(slots["initial_transform"], step), "Served")
 
     def step(self) -> AffineTransform:
@@ -124,8 +129,12 @@ def test_a_task_the_service_cannot_take_runs_here(
 ) -> None:
     called: list[int] = []
     script = types.ModuleType("only_in_this_process")
-    vars(script)["called"] = called
-    exec("def loss():\n    called.append(1)\n", vars(script))
+
+    def loss() -> None:
+        called.append(1)
+
+    loss.__module__, loss.__qualname__ = script.__name__, "loss"
+    vars(script)["loss"] = loss
     monkeypatch.setitem(sys.modules, script.__name__, script)
     with slab_job(positions=POSITIONS) as job:
         for loss in (lambda: called.append(1), vars(script)["loss"]):

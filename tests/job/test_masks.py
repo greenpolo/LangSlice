@@ -120,11 +120,11 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
         rows, cols = section.plane.grid_shape
         middle = np.zeros((rows, cols), bool)
         middle[rows // 2, cols // 2] = True
-        moving = _moving_mask(middle, section, True)
+        moving = _moving_mask(middle, section, damage=True)
         assert moving is not None and np.array_equal(np.asarray(moving.array) > 0, middle)
-        assert _moving_mask(None, section, True) is None
+        assert _moving_mask(None, section, damage=True) is None
         with pytest.raises(RefusedError, match="moving_mask is a bool array"):
-            _moving_mask(np.ones((1, 1), bool), section, True)
+            _moving_mask(np.ones((1, 1), bool), section, damage=True)
 
 
 @pytest.mark.slow

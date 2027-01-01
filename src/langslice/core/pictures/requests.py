@@ -134,7 +134,7 @@ def clamp_resolution(value: float, max_edge: int, default: int) -> tuple[int, st
         return default, ""
     if not math.isfinite(float(value)):
         raise ValueError("resolution must be a number of pixels")
-    asked = int(round(float(value)))
+    asked = round(float(value))
     clamped = min(int(max_edge), max(MIN_RESOLUTION, asked))
     if clamped == asked:
         return asked, ""

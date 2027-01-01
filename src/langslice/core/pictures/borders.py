@@ -6,6 +6,7 @@ from typing import Any
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from langslice.core.atlas.atlas import BrainAtlas
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
@@ -19,18 +20,10 @@ def atlas_um_per_px(atlas: BrainAtlas) -> float:
     return float(max(atlas.resolution))
 
 
-def is_dark_background(image: Any) -> bool:
-    """True for fluorescence-style canvases, False for light brightfield; line and
-    text colors flip on this.
-    """
-    from PIL import Image
-
-    if isinstance(image, Image.Image):
-        gray = np.asarray(image.convert("L"), dtype=np.uint8)
-    else:
-        arr = np.asarray(image)
-        gray = arr if arr.ndim == 2 else cv2.cvtColor(arr.astype(np.uint8), cv2.COLOR_RGB2GRAY)
-    return float(np.median(gray)) < 110.0
+def is_dark_background(image: Image.Image) -> bool:
+    """True for fluorescence-style canvases, False for light brightfield; line and text colors
+    flip on this."""
+    return float(np.median(np.asarray(image.convert("L"), dtype=np.uint8))) < 110.0
 
 
 def _smooth_closed(points: np.ndarray, window: int) -> np.ndarray:
@@ -77,14 +70,10 @@ def region_contours(
     Region id 0 is background and never traced. Components smaller than
     *min_area_px* are dropped.
     """
-    from scipy import ndimage
-
     ids = np.union1d(np.array([0], dtype=labels.dtype), np.unique(labels))
     compact = np.searchsorted(ids, labels).astype(np.int32)
-    boxes = ndimage.find_objects(compact)
-
     out: dict[int, list[np.ndarray]] = {}
-    for index, box in enumerate(boxes):
+    for index, box in enumerate(_boxes(compact)):
         uid = int(ids[index + 1])
         if box is None or uid == 0:
             continue
@@ -102,6 +91,14 @@ def region_contours(
     return out
 
 
+def _boxes(compact: np.ndarray) -> list[tuple[slice, slice] | None]:
+    """Each label's bounding box as row and column slices, None for a missing label."""
+    from scipy import ndimage
+
+    untyped: Any = ndimage
+    return untyped.find_objects(compact)
+
+
 def region_outlines(
     atlas: BrainAtlas,
     position_mm: float,
@@ -110,14 +107,8 @@ def region_outlines(
     plane: Plane = "coronal",
     pitch_deg: float = 0.0,
     yaw_deg: float = 0.0,
-    smooth_window: int = 9,
-    min_area_px: float = 24.0,
 ) -> list[np.ndarray]:
     """Polylines of every region at ontology *depth*, in atlas-native pixels."""
     labels = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
-    contours = region_contours(
-        atlas.ontology.at_depth(labels, depth),
-        smooth_window=smooth_window,
-        min_area_px=min_area_px,
-    )
+    contours = region_contours(atlas.ontology.at_depth(labels, depth))
     return [poly for _uid, polys in sorted(contours.items()) for poly in polys]

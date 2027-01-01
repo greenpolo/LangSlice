@@ -60,7 +60,9 @@ def test_work_inside_a_turn_takes_nothing_more(four_cores: Path) -> None:
             assert pool.call(os.getpid) != os.getpid()
             assert pool.call(slots.held) == {"cpu"}
     assert not slots.held()
-    found = executor.map(lambda item: (item, slots.held()), range(6), cost=executor.Cost(2))
+    found = executor.parallel_map(
+        lambda item: (item, slots.held()), range(6), cost=executor.Cost(2)
+    )
     assert found == [(item, frozenset({"cpu"})) for item in range(6)]
     assert executor.run(slots.held, cost=executor.Cost(cpu=1)) == {"cpu"}
     assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == frozenset()
@@ -73,9 +75,9 @@ def fake_torch(free_gib: list[float], emptied: mock.Mock) -> types.SimpleNamespa
         is_available=lambda: True,
         is_initialized=lambda: True,
         empty_cache=emptied,
-        mem_get_info=lambda device: (int(free_gib[0] * machine.GIB), 16 * machine.GIB),
-        memory_reserved=lambda device: 0,
-        memory_allocated=lambda device: 0,
+        mem_get_info=lambda _device: (int(free_gib[0] * machine.GIB), 16 * machine.GIB),
+        memory_reserved=lambda _device: 0,
+        memory_allocated=lambda _device: 0,
     )
     return types.SimpleNamespace(cuda=cuda)
 

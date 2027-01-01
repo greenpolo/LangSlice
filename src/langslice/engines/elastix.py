@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import importlib
 import logging
 import re
@@ -144,16 +145,20 @@ class _Job:
     grid: FixedGrid
 
 
-def _image(itk: Itk, array: np.ndarray, grid: FixedGrid, pixel: type[np.generic]) -> Any:
-    """An ITK image on *grid* (x = columns, y = rows, its physical units)."""
-    result = itk.image_from_array(np.ascontiguousarray(array, dtype=pixel))
-    result.SetSpacing([float(v) for v in grid.spacing])
-    result.SetOrigin([float(v) for v in grid.origin])
-    return result
+def _images(
+    itk: Itk, grid: FixedGrid, arrays: Sequence[np.ndarray], pixel: type[np.generic]
+) -> list[Any]:
+    """ITK images of *arrays* on *grid* (x = columns, y = rows, its physical units)."""
+    images = [itk.image_from_array(np.ascontiguousarray(array, dtype=pixel)) for array in arrays]
+    for image in images:
+        image.SetSpacing([float(v) for v in grid.spacing])
+        image.SetOrigin([float(v) for v in grid.origin])
+    return images
 
 
-def _elastix(itk: Itk, job: _Job) -> tuple[Any, Any]:
-    """Elastix's registration method set up for *job*, and its first moving image."""
+def _registered(itk: Itk, job: _Job) -> tuple[Any, Any]:
+    """Elastix run on *job*: its transform parameter object and its first moving image;
+    ``RuntimeError`` saying what stopped a failed run."""
     grid = job.grid
     parameter_object = itk.parameter_object.New()
     pm = parameter_object.GetDefaultParameterMap(job.kind)
@@ -162,33 +167,26 @@ def _elastix(itk: Itk, job: _Job) -> tuple[Any, Any]:
     for key, value in job.parameters.items():
         pm[key] = value
     parameter_object.AddParameterMap(pm)
-
-    def channel(images: np.ndarray, k: int) -> Any:
-        return _image(itk, images[..., k % grid.channels], grid, np.float32)
-
-    moving = channel(grid.moving, 0)
-    method = itk.registration.New(channel(grid.fixed, 0), moving)
+    channels = [k % grid.channels for k in range(job.pairs)]
+    fixed = _images(itk, grid, [grid.fixed[..., c] for c in channels], np.float32)
+    moving = _images(itk, grid, [grid.moving[..., c] for c in channels], np.float32)
+    method = itk.registration.New(fixed[0], moving[0])
     masks = [
-        None if mask is None else _image(itk, mask.astype(np.uint8), grid, np.uint8)
+        None if mask is None else _images(itk, grid, [mask.astype(np.uint8)], np.uint8)[0]
         for mask in (grid.fixed_mask, grid.moving_mask)
     ]
     for k in range(job.pairs):
         if k:
-            method.AddFixedImage(channel(grid.fixed, k))
-            method.AddMovingImage(channel(grid.moving, k))
+            method.AddFixedImage(fixed[k])
+            method.AddMovingImage(moving[k])
         if masks[0] is not None:
             (method.AddFixedMask if k else method.SetFixedMask)(masks[0])
         if masks[1] is not None:
             (method.AddMovingMask if k else method.SetMovingMask)(masks[1])
     method.SetParameterObject(parameter_object)
-    return method, moving
-
-
-def registered(method: Any) -> Any:
-    """Run *method*: its transform; ``RuntimeError`` saying what stopped a failed run."""
     with scratch_folder("langslice-elastix-") as scratch:
-        method.SetLogToConsole(False)
-        method.SetLogToFile(True)
+        method.LogToConsoleOff()
+        method.LogToFileOn()
         method.SetOutputDirectory(str(scratch))
         method.SetLogFileName(LOG_NAME)
         try:
@@ -199,7 +197,7 @@ def registered(method: Any) -> Any:
             except OSError:
                 log = ""
             raise RuntimeError(stopped_message(log, str(exc))) from exc
-        return method.GetTransformParameterObject()
+        return method.GetTransformParameterObject(), moving[0]
 
 
 def _linear_part(kind: str, values: list[float]) -> tuple[np.ndarray, np.ndarray]:
@@ -220,13 +218,12 @@ def run_elastix(job: _Job) -> tuple[np.ndarray, str]:
     """The run from the identity, and Elastix's version: an affine's 3x3 matrix (fixed point to
     moving), or a B-spline's displacement ``(H, W, 2)`` per fixed pixel in the grid's units."""
     itk = load_itk()
-    method, moving = _elastix(itk, job)
-    transform = registered(method)
+    transform, moving = _registered(itk, job)
     version = f"itk-elastix (itk {itk.version})"
     if job.kind == "bspline":
         with scratch_folder("langslice-transformix-") as scratch:
             transformix = itk.transformix.New(moving, transform, output_directory=str(scratch))
-            transformix.SetComputeDeformationField(True)
+            transformix.ComputeDeformationFieldOn()
             transformix.UpdateLargestPossibleRegion()
             field = np.asarray(transformix.GetOutputDeformationField(), dtype=np.float32)
         return np.ascontiguousarray(field), version
@@ -260,7 +257,8 @@ def _in_workers(job: _Job) -> tuple[np.ndarray, str]:
     if elastix_in_workers():
         try:
             cost = executor.Cost(cpu=FIT.threads)
-            return executor.run(run_elastix, job, cost=cost, keep=ELASTIX_WORKERS)
+            task = functools.partial(run_elastix, job)
+            return executor.run(task, cost=cost, keep=ELASTIX_WORKERS)
         except BrokenProcessPool as exc:
             logger.warning("an Elastix worker failed (%s): fitting here", exc)
     with turn("cpu", FIT.threads):
@@ -295,6 +293,7 @@ def _job(
     grid: FixedGrid,
     metric: Metric | Sequence[Metric] | None,
     own: Mapping[str, ParameterValue],
+    *,
     penalty: tuple[str, float] | None = None,
 ) -> _Job:
     """The run of *method*: a metric per channel (and *penalty*), *own* and ``parameters`` over."""
@@ -433,7 +432,7 @@ class ElastixBSplineRegistration:
         )
         own = {"FinalGridSpacingInPhysicalUnits": repr(float(self.grid_spacing_um) / 1000.0)}
         penalty = (self.penalty, self.bending_weight)
-        job = _job(self, "bspline", grid, metric, own, penalty)
+        job = _job(self, "bspline", grid, metric, own, penalty=penalty)
         displacement, version = _in_workers(job)
         spacing = np.asarray(grid.spacing, dtype=np.float32)
         inverse = invert_px(displacement / spacing, -displacement / spacing) * spacing

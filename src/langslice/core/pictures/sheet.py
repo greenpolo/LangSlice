@@ -62,23 +62,23 @@ def tile(tiles: Sequence[Tile], long_edge: int, *, title: str, columns: int | No
         (long_edge - (rows + 1) * GAP_PX - rows * HEADER_PX) / max(rows * cell_h, 1),
     )
     scale = max(scale, 0.05)
-    width = int(round(columns * cell_w * scale)) + (columns + 1) * GAP_PX
-    height = int(round(rows * cell_h * scale)) + rows * HEADER_PX + (rows + 1) * GAP_PX
+    width = round(columns * cell_w * scale) + (columns + 1) * GAP_PX
+    height = round(rows * cell_h * scale) + rows * HEADER_PX + (rows + 1) * GAP_PX
     sheet = Image.new("RGB", (width, height), BACKGROUND)
     draw = ImageDraw.Draw(sheet)
     face = caption_font()
     for index, picture in enumerate(tiles):
         column, row = index % columns, index // columns
-        x0 = GAP_PX + column * (int(round(cell_w * scale)) + GAP_PX)
-        y0 = GAP_PX + row * (int(round(cell_h * scale)) + HEADER_PX + GAP_PX)
+        x0 = GAP_PX + column * (round(cell_w * scale) + GAP_PX)
+        y0 = GAP_PX + row * (round(cell_h * scale) + HEADER_PX + GAP_PX)
         size = (
-            max(1, int(round(picture.image.width * scale))),
-            max(1, int(round(picture.image.height * scale))),
+            max(1, round(picture.image.width * scale)),
+            max(1, round(picture.image.height * scale)),
         )
         shrunk = picture.image.convert("RGB").resize(size, Image.Resampling.LANCZOS)
         named = picture.label
         named = named if picture.number is None else f"picture {picture.number}  {named}"
-        header = wrap_caption(named, face, int(round(cell_w * scale)) - 4).split("\n")[0]
+        header = wrap_caption(named, face, round(cell_w * scale) - 4).split("\n")[0]
         draw.text((x0 + 2, y0 + 3), header, fill=(255, 255, 255), font=face)
         sheet.paste(shrunk, (x0, y0 + HEADER_PX))
     return Sheet(image=caption(sheet, title), scale=scale)

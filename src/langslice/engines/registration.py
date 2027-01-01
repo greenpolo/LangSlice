@@ -174,7 +174,7 @@ def _fixed_mask(value: Mask, section: Section) -> Image | None:
     return Image.from_spacing(mask_weights(value, section), (step, step))
 
 
-def _moving_mask(value: object, section: Section, damage: bool) -> Image | None:
+def _moving_mask(value: object, section: Section, *, damage: bool) -> Image | None:
     """A native plane array as an ``Image``, times 0 on the marked damage with *damage*."""
     from langslice.job.atlas import Atlas
     from langslice.job.masks import damage_margin_um, damage_mask
@@ -216,9 +216,9 @@ def _result(answer: object, runtime_s: float) -> RegistrationResult | Transform 
 def _check_method(method: object) -> int:
     """The sections *method* fits together; refused for a class or no ``register``."""
     at_once: object = getattr(method, "parallel_fits", 1)
-    if callable(getattr(method, "register", None)) and isinstance(at_once, int):
-        if not isinstance(method, type):
-            return at_once
+    registers = callable(getattr(method, "register", None))
+    if registers and isinstance(at_once, int) and not isinstance(method, type):
+        return at_once
     shown = repr(method) if isinstance(method, str | int | float) else type(method).__name__
     raise RefusedError(
         "method is an object with register(fixed, moving, ...) and optionally parallel_fits (an "
@@ -260,7 +260,10 @@ def register(
             fixed_image = fixed_image_from(fixed, section)
             moving_image = moving_image_from(moving, section, section.slice_plane)
             initial = _initial(initial_transform, section)
-            masks = (_fixed_mask(fixed_mask, section), _moving_mask(moving_mask, section, damage))
+            masks = (
+                _fixed_mask(fixed_mask, section),
+                _moving_mask(moving_mask, section, damage=damage),
+            )
         except INPUT_FAILURES as exc:
             raise RefusedError(
                 f"{section.id}: the registration's inputs could not be made "

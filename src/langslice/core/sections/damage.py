@@ -153,17 +153,14 @@ def damage_picture(
     """The section's marked regions hatched on the section under its current registration
     (the applied deformation from *store*) and on the atlas template at its plane, each panel
     *long_edge* long; refused for a section without marked regions."""
-    from langslice.core.geometry.calibration import calibrate
     from langslice.core.pictures.canvas import (
         canvas_layers,
         compose_view,
         current_warp,
         stored_placement,
-        transform_words,
     )
     from langslice.core.pictures.captions import caption
     from langslice.core.pictures.requests import OverlayRequest
-    from langslice.core.sections.images import PREVIEW_LONG_EDGE, render_slice
 
     entries = list(record.damaged_regions)
     if not entries:
@@ -171,38 +168,13 @@ def damage_picture(
     look = OverlayRequest(
         section=record.id, atlas_opacity=0.0, long_edge=long_edge, highlight=tuple(entries)
     )
-    section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
-    um_per_px, _source = calibrate(state, ws, record, section)
-    params, kind = stored_placement(ws, state, record, section, um_per_px)
+    placed = stored_placement(ws, state, record)
     warp = current_warp(store, state, record) if store is not None else None
     label = f"{record.id} damage"
-    shown = canvas_layers(
-        ws,
-        state,
-        record,
-        section,
-        um_per_px,
-        params,
-        look,
-        mode="overlay",
-        label=label,
-        warp_record=warp,
-        matrix_label=transform_words(record, kind, warp=warp is not None),
-    )
+    shown = canvas_layers(ws, state, placed, look, label=label, warp=warp)
     colour = {} if shown.border_color is None else {"border_color": shown.border_color}
     atlas_look = look.model_copy(update={"atlas_layers": ("template", "borders"), **colour})
-    atlas = canvas_layers(
-        ws,
-        state,
-        record,
-        section,
-        um_per_px,
-        params,
-        atlas_look,
-        mode="template",
-        label=label,
-        matrix_label=transform_words(record, kind),
-    )
+    atlas = canvas_layers(ws, state, placed, atlas_look, mode="template", label=label)
     left, right = (compose_view(layers) for layers in (shown, atlas))
     gap = 6
     both = Image.new("RGB", (left.width + gap + right.width, max(left.height, right.height)))

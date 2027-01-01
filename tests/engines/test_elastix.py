@@ -113,6 +113,7 @@ def test_itk_loads_once_across_threads_converting_only_the_packages_already_impo
         text=True,
         timeout=300,
         env=child_environment(),
+        check=False,
     )
     assert run.returncode == 0, run.stdout + run.stderr
     found, kind = run.stdout.strip().split("|")
