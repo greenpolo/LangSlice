@@ -15,11 +15,11 @@ import pytest
 import langslice
 from langslice import engines
 from langslice.core.geometry.image import Image
-from langslice.core.geometry.registration import RegistrationResult, after_initial
+from langslice.core.geometry.registration import RegistrationResult, after_initial, on_fixed_grid
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
 from langslice.core.refusal import RefusedError
 from langslice.job.masks import damage_margin_um
-from tests.slab_job import POSITIONS, place_affine, slab_job
+from tests.slab_job import POSITIONS, TRUE_PLACEMENT, place_affine, slab_job
 
 SECTIONS = list(POSITIONS)
 FIRST = SECTIONS[0]
@@ -144,3 +144,70 @@ def test_marked_damage_is_left_out_of_every_fit_unless_asked_in() -> None:
         assert mask_of(undamaged.seen[0]["moving_mask"]) is None
         assert np.array_equal(mask_of(damaged.seen[0]["moving_mask"]), ~zone)
         assert np.array_equal(mask_of(both.seen[0]["moving_mask"]), own & ~zone)
+
+
+def test_fit_terms_add_an_outline_channel_and_leave_atlas_far_from_the_tissue_out() -> None:
+    """``edge_pull`` adds the tissue and the atlas's brain as a mean-squares channel at its
+    weight; ``ignore_atlas_beyond_um`` leaves out, on both sides, what lies further than that
+    from the tissue at the start; edge terms without a tissue mask are refused."""
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [FIRST])
+        section = job.section(FIRST)
+        width, height = section.fixed_size
+        tissue = np.zeros((height, width), bool)
+        tissue[:, : width // 3] = True
+        still = Still()
+        terms = langslice.FitTerms(
+            tissue_mask=tissue, edge_pull=3.0, edge_sigma_um=0.0, ignore_atlas_beyond_um=200.0
+        )
+        assert not engines.register(section, still, terms=terms).failed
+        seen = still.seen[0]
+        assert tuple(seen["metric"]) == ("mutual_information", "mean_squares")
+        assert tuple(seen["weights"]) == (1.0, 3.0)
+        assert np.array_equal(seen["fixed"][..., -1] >= 0.5, tissue)
+        native = job.atlas.reslice(section.slice_plane, "annotation")
+        brain = np.asarray(native.array) > 0
+        assert np.array_equal(np.asarray(seen["moving"].array)[..., -1] >= 0.5, brain)
+        step_um = section.spacing_mm * 1000.0
+        near = mask_of(seen["fixed_mask"])
+        assert near is not None and near[:, : width // 3].all()
+        assert not near[:, width // 3 + int(250 / step_um) :].any()
+        grid = on_fixed_grid(
+            Image.from_spacing(seen["fixed"], (section.spacing_mm, section.spacing_mm)),
+            seen["moving"],
+            initial_transform=seen["initial_transform"],
+            moving_mask=seen["moving_mask"],
+        )
+        assert grid.moving_mask is not None
+        assert np.mean(grid.moving_mask == near) > 0.98
+        refused = engines.register(section, Still(), terms=langslice.FitTerms(edge_pull=1.0))
+        assert "tissue_mask" in refused.failed[0].refusal.message
+
+
+def test_landmarks_reach_the_method_in_its_images_points_and_back_on_the_fixed_grid() -> None:
+    """A landmark row is a fixed image grid pixel and the native atlas pixel it belongs at: the
+    method gets them as physical points, and on the fixed grid the atlas point is where the
+    placement takes that native pixel back to."""
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [FIRST])
+        section = job.section(FIRST)
+        fixed_xy = np.array([[20.0, 30.0], [60.0, 40.0]])
+        native_xy = fixed_xy @ TRUE_PLACEMENT[:, :2].T + TRUE_PLACEMENT[:, 2] + [4.0, 0.0]
+        rows = np.hstack([fixed_xy, native_xy, [[1.0], [2.0]]])
+        still = Still()
+        terms = langslice.FitTerms(landmarks=rows)
+        assert not engines.register(section, still, terms=terms).failed
+        landmarks = still.seen[0]["landmarks"]
+        assert np.allclose(landmarks.fixed_points, fixed_xy * section.spacing_mm)
+        assert np.allclose(landmarks.weights, [1.0, 2.0])
+        grid = on_fixed_grid(
+            section.image("preprocessed"),
+            still.seen[0]["moving"],
+            initial_transform=still.seen[0]["initial_transform"],
+            landmarks=landmarks,
+        )
+        assert grid.landmarks is not None
+        shift_px = (grid.landmarks.moving_points - grid.landmarks.fixed_points) / section.spacing_mm
+        assert np.allclose(shift_px, [[4.0 / TRUE_PLACEMENT[0, 0], 0.0]] * 2, atol=1e-6)
+        bad = engines.register(section, Still(), terms=langslice.FitTerms(landmarks=[[1, 2, 3]]))
+        assert "one row per landmark" in bad.failed[0].refusal.message

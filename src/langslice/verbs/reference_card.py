@@ -96,12 +96,72 @@ print(job.pictures.show(joined.picture())[0].path)
 """
 
 
+TERMS_EXAMPLE = """## Worked example: a warp pulled to the tissue's outline, with landmarks
+
+`langslice.FitTerms` adds the same terms to the Elastix B-spline and FireANTs'
+SyN, from a tissue mask you make (LangSlice makes none):
+- `edge_pull=3.0` adds the tissue mask against the atlas's brain (`atlas_mask`
+  to drop nerves or the spinal cord) as a mean-squares channel at weight 3
+  beside the image metric's 1, so the tissue's edge is pulled onto the atlas
+  outline from as far as `edge_sigma_um` blurs it.
+- `ignore_atlas_beyond_um=300.0` leaves out everything further than 300 um
+  from the tissue at the start, on both sides: where tissue was lost, its
+  atlas no longer pulls the edge out over the hole.
+- `landmarks` rows are a fixed image grid pixel `[x, y]`, the native atlas
+  pixel `[x, y]` it belongs at (a look picture's `frame.to_native` gives
+  them; here two points moved a few pixels from the linear placement), and a
+  weight.
+- FireANTs' `loss=` is a loss of your own, added to the fit's on the images'
+  channels warped to SyN's midpoint (`(1, C, H, W)` tensors and the compared
+  pixels); `landmark_radius_um` is how much tissue around each landmark is
+  pulled over with it.
+
+```python
+import numpy as np
+from scipy import ndimage
+
+import langslice
+
+job = langslice.open_job(r"{folder}")
+section = job.section("s030")
+grey = section.image("preprocessed").array.astype(np.float32)
+tissue = ndimage.binary_opening(grey > np.percentile(grey, 1) + 9, iterations=3)
+fixed_xy = np.array([[120.0, 80.0], [150.0, 140.0]])
+at = fixed_xy.astype(int)
+native_xy = section.native_xy(warp="linear")[at[:, 1], at[:, 0]] + [[6.0, -4.0], [0.0, 5.0]]
+terms = langslice.FitTerms(
+    tissue_mask=tissue,
+    edge_pull=3.0,
+    ignore_atlas_beyond_um=300.0,
+    landmarks=np.hstack([fixed_xy, native_xy, [[3.0], [3.0]]]),
+)
+bspline = langslice.register(
+    [section], langslice.ElastixBSplineRegistration(bending_weight=0.2), terms=terms
+)
+
+
+def outline_overlap(moved, fixed, mask):
+    return -(moved[:, -1:] * fixed[:, -1:] * mask).mean()
+
+
+syn = langslice.register(
+    [section],
+    langslice.FireantsSyNRegistration(correlation_radius_um=300.0, loss=outline_overlap),
+    metric="local_correlation",
+    terms=terms,
+)
+for fitted in (bspline, syn):
+    print(job.pictures.show(fitted[0].picture())[0].path)
+```
+"""
+
+
 def card_text(layout: JobLayout) -> str:
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
     served = ", ".join(f"`{name}`" for name in MCP_TOOLS)
     examples = "\n".join(
         example.replace("{folder}", str(layout.folder))
-        for example in (OWN_FIT_EXAMPLE, PIECE_EXAMPLE)
+        for example in (OWN_FIT_EXAMPLE, PIECE_EXAMPLE, TERMS_EXAMPLE)
     )
     return f"""# LangSlice job folder
 

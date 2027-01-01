@@ -31,6 +31,27 @@ its own. A failed section is in `.failed` with its refusal, which says why.
   is left out of the moving side: the method's moving mask is *moving_mask* (every pixel without
   one) times 0 there. False compares the marked regions too.
 - *metric*, *weights*: as the method takes them, one entry per channel for a sequence.
+- *terms*: `langslice.FitTerms(...)`, the same in every method; none is on by default, and
+  LangSlice makes no mask for them:
+  - *tissue_mask*: the tissue, a bool array on the fixed image grid that you made. Both terms
+    below need it.
+  - *edge_pull*: the weight of an outline channel added to both images: the tissue mask against
+    the atlas's brain (annotation above 0, or *atlas_mask*, a bool array on the native plane),
+    each blurred by *edge_sigma_um* (100 µm) and compared by mean squares. 3 beside the image
+    metric's 1 pulls the tissue's edge onto the atlas outline.
+  - *ignore_atlas_beyond_um*: everything further than this from the tissue at the start is
+    left out on both sides: empty slide, and the atlas of lost tissue, which otherwise pulls the
+    tissue's edge out over the hole. In FireANTs a fixed mask alone does not do this, because
+    SyN warps the fixed mask too.
+  - *landmarks*: rows `[x, y, atlas_x, atlas_y]`, or with a weight after them: a fixed image
+    grid pixel and the native atlas pixel it belongs at, pulled together inside the fit. Each
+    method adds weight times distance (mm), summed and divided by N, to its metric. Elastix
+    uses its `CorrespondingPointsEuclideanDistanceMetric` and repeats a point to weight it;
+    FireANTs pulls the tissue within `landmark_radius_um` (500 µm) of each landmark over as one.
+    A method of your own gets them as `landmarks=` (a `langslice.Landmarks` of physical points)
+    only when some are given.
+  - `FireantsSyNRegistration(loss=...)` adds a loss of your own, `loss(moved, fixed, mask)` on
+    the images' channels warped to SyN's midpoint, to the fit's.
 
 A section fails when its inputs cannot be made, the method fails, or its result cannot be
 stored. An exception the method raises that is not a fit's failure (a bug in a method of your
