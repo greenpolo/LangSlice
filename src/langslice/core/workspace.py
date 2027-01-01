@@ -23,8 +23,8 @@ from langslice.core.pictures.frame import Rendered
 from langslice.core.sections.reading import (
     IntensityRange,
     WorkingCopy,
-    file_size,
     read_pixel_size_um,
+    section_file,
     working_copy,
     working_size,
 )
@@ -116,7 +116,9 @@ class Workspace:
     def file_size(self, slice_id: str) -> tuple[int, int]:
         """The section's full-resolution ``(width, height)``: its slide scene's, else its file's."""
         original = self.originals.get(slice_id)
-        return original.size if original is not None else file_size(self.image_path(slice_id))
+        return (
+            original.size if original is not None else section_file(self.image_path(slice_id)).size
+        )
 
     def working_size(self, slice_id: str) -> tuple[tuple[int, int], float]:
         """``((width, height), file pixels per working pixel)`` of a section's working copy,

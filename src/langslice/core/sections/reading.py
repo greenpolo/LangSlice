@@ -137,11 +137,6 @@ def section_file(path: str | Path) -> SectionFile:
     return _described(held, (info.st_size, info.st_mtime_ns))
 
 
-def file_size(path: str | Path) -> tuple[int, int]:
-    """The image file's full-resolution ``(width, height)``, from its header."""
-    return section_file(path).size
-
-
 def _working_level(path: str | Path, min_edge: int) -> tuple[TiffSeries, int] | None:
     """The TIFF a working copy is read from a level of, and that level; None to decode it."""
     found = section_file(path)
@@ -264,7 +259,7 @@ def working_size(
         with _opened(path, max_edge) as handle:
             size = handle.size
     size = within_edge(size, max_edge)
-    return size, file_size(path)[0] / float(size[0])
+    return size, section_file(path).size[0] / float(size[0])
 
 
 class IntensityRange(NamedTuple):

@@ -317,7 +317,7 @@ class PlainImage:
     window at a time where the file allows it."""
 
     def __init__(self, path: str | Path) -> None:
-        from langslice.core.sections.reading import file_size, read_pixel_size_um
+        from langslice.core.sections.reading import read_pixel_size_um, section_file
 
         self.path = Path(path)
         pages = self._pages((0, 0, 1, 1))
@@ -325,7 +325,7 @@ class PlainImage:
         names = RGB_SCENE if rgb else tuple(f"ch{index + 1}" for index in range(len(pages)))
         size_um = read_pixel_size_um(path)
         self.scenes = [
-            Scene(0, self.path.stem, file_size(path), names, str(pages[0].dtype), size_um)
+            Scene(0, self.path.stem, section_file(path).size, names, str(pages[0].dtype), size_um)
         ]
 
     def _pages(self, box: Box) -> list[np.ndarray]:
