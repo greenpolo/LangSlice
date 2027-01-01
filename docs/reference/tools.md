@@ -304,7 +304,10 @@ damaged exactly when it has marked regions. A note supplied in the job's
 | `note` | empty | What is wrong with the tissue. A note the user gave stays first. |
 
 Returns a picture of the marked regions shaded on the section beside the same
-regions on the atlas.
+regions on the atlas, and `shown_as`: for each mark on one hemisphere of the
+animal, the half of the section's picture it lies on now (`{"CTX:left":
+"shown_right"}`; the animal's left is often the picture's right). The caption
+says the same.
 
 
 **Details.** Its description tells the agent to leave intact tissue shifted

@@ -267,9 +267,9 @@ class JobHandle:
             mode, section or position and resolution), drawn again in more detail, from the
             image file where it can be. One section (atlas: one position).
           region: Atlas acronym or id on one overlay, descendants included ("X:left"/"X:right":
-            one hemisphere of the animal; "X:shown_left"/"X:shown_right"/"X:shown_top"/
-            "X:shown_bottom": that half as the picture shows it), drawn whole with only its
-            border. Not with zoom.
+            the animal's hemisphere, often drawn on the picture's other side; "X:shown_left"/
+            "X:shown_right"/"X:shown_top"/"X:shown_bottom": that half as the picture shows it),
+            drawn whole with only its border. Not with zoom.
 
         Returns: The pictures: all in a script; over MCP 4, the rest in not_shown.
         """
@@ -360,14 +360,16 @@ class JobHandle:
 
         Args:
           section: Filename.
-          regions: Acronyms, names or ids, descendants included ("X:left"/"X:right": one
-            hemisphere of the animal, wherever the placement turns it; "X:shown_left"/
-            "X:shown_right"/"X:shown_top"/"X:shown_bottom": that half as the section's picture
-            shows it). Replaces the marks; empty clears them.
+          regions: Acronyms, names or ids, descendants included. "X:left"/"X:right" is the
+            animal's hemisphere, often drawn on the picture's other side (the reply's shown_as
+            names the half each lies on); "X:shown_left"/"X:shown_right"/"X:shown_top"/
+            "X:shown_bottom" is that half as the section's picture shows it. Replaces the
+            marks; empty clears them.
           note: Damage note (a person's note stays first).
           resolution: Long edge px (0: default).
 
-        Returns: What was marked, with the section and the atlas side by side, marks shaded.
+        Returns: What was marked, with the section and the atlas side by side, marks shaded,
+        and shown_as.
         """
         from langslice.job.changing.damage import mark_damage
 
@@ -383,9 +385,10 @@ class JobHandle:
             done = mark_damage(
                 self.job, self.workspace, name, regions, note, picture_edge=edge or DEFAULT_EDGE_PX
             )
+            sides = "".join(f"; {entry} is its {half}" for entry, half in done.shown_as.items())
             caption = (
                 f"{done.id}: marked damage regions {', '.join(done.regions)} shaded on the "
-                "section under its current registration (left) and on the atlas (right)"
+                f"section under its current registration (left) and on the atlas (right){sides}"
             )
             drawn = [replace(picture, caption=caption) for picture in done.pictures]
             saved = self.job.views.write(tool="mark_damage", pictures=drawn, arguments=arguments)
