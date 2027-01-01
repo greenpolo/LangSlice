@@ -6,7 +6,7 @@ import numpy as np
 from scipy.spatial import Delaunay
 
 
-class DegenerateMesh(ValueError):
+class DegenerateMeshError(ValueError):
     """Input no triangulation can use: the offending ``vertices`` (indices), ``repeated`` for
     repeated points rather than collapsed triangles."""
 
@@ -20,7 +20,7 @@ class PiecewiseAffine:
     """Corresponding vertices mapped through a Delaunay mesh of the source pixels, the inverse
     through the same triangles (NaN outside). As in VisuAlign a folded triangle is kept; where
     targets overlap the inverse takes unfolded triangles first. Repeated or too-close points
-    and zero-area source triangles are refused (:class:`DegenerateMesh`)."""
+    and zero-area source triangles are refused (:class:`DegenerateMeshError`)."""
 
     def __init__(
         self, source_xy: np.ndarray, target_xy: np.ndarray, simplices: np.ndarray | None = None
@@ -38,14 +38,14 @@ class PiecewiseAffine:
         _, inverse, counts = np.unique(self.source, axis=0, return_inverse=True, return_counts=True)
         if (counts > 1).any():
             owner = np.ravel(inverse)
-            raise DegenerateMesh(
+            raise DegenerateMeshError(
                 "Repeated section landmarks have no unique triangulation",
                 [np.flatnonzero(owner == g).tolist() for g in np.flatnonzero(counts > 1)],
                 repeated=True,
             )
         self.delaunay = Delaunay(self.source) if simplices is None else None
         if self.delaunay is not None and len(self.delaunay.coplanar):
-            raise DegenerateMesh(
+            raise DegenerateMeshError(
                 "Section landmarks too close together to triangulate",
                 [[int(point), int(vertex)] for point, _, vertex in self.delaunay.coplanar],
                 repeated=True,
@@ -59,7 +59,7 @@ class PiecewiseAffine:
         area_a, area_b = self._areas(a), self._areas(b)
         flat = np.abs(area_a) < 1e-8
         if np.any(flat):
-            raise DegenerateMesh(
+            raise DegenerateMeshError(
                 "Collapsed section triangle",
                 [self.simplices[k].tolist() for k in np.flatnonzero(flat)],
                 repeated=False,
@@ -123,6 +123,8 @@ class PiecewiseAffine:
         weights = np.column_stack([weights, 1 - weights.sum(axis=1)])
         vertices = self.target[self.simplices[simplex[inside]]]
         out[inside] = np.einsum("ni,nij->nj", weights, vertices)
+        if not inside.all():
+            out[~inside] = self._map(flat[~inside], self.source, self.target)
         return out.reshape(points.shape)
 
     def inverse(self, points: np.ndarray) -> np.ndarray:
@@ -130,22 +132,11 @@ class PiecewiseAffine:
 
 
 def visualign_mesh(
-    source_xy: np.ndarray, target_xy: np.ndarray, *, size: tuple[int, int], margin: float = 0.1
+    source_xy: np.ndarray, target_xy: np.ndarray, *, size: tuple[int, int]
 ) -> PiecewiseAffine:
-    """Source-domain triangulation in pixels, four fixed 10% outside corners."""
-    scale = np.asarray(size, dtype=np.float64)
-    corners = (
-        np.array(
-            [
-                [-margin, -margin],
-                [1 + margin, -margin],
-                [-margin, 1 + margin],
-                [1 + margin, 1 + margin],
-            ]
-        )
-        * scale
-        - 0.5
-    )
+    """Source-domain triangulation in pixels, four fixed corners 10% outside the grid."""
+    fractions = np.array([[-0.1, -0.1], [1.1, -0.1], [-0.1, 1.1], [1.1, 1.1]])
+    corners = fractions * np.asarray(size, dtype=np.float64) - 0.5
     source, target = np.asarray(source_xy), np.asarray(target_xy)
     if np.any(source <= corners.min(axis=0)) or np.any(source >= corners.max(axis=0)):
         raise ValueError("Section landmarks must lie inside the fixed mesh corners")

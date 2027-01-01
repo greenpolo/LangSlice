@@ -1,12 +1,13 @@
 """The one-time reader of older saves: 0.3's ``state.json`` (format 10), files of format 11,
-review snapshots without a format and 0.3's records (format 3, ``warp.ome.zarr``), read into
-today's form (keys it lacks dropped) and never written back in their own."""
+review snapshots without a format, 0.3's records (format 3, ``warp.ome.zarr``) and transforms
+held as six numbers, read into today's form (keys it lacks dropped) and never written back in
+their own."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from pydantic import TypeAdapter
@@ -25,6 +26,9 @@ from langslice.core.stack.deformable_record import (
 )
 from langslice.core.stack.deformation import FitFlag, FoldsFlag, OutsizedFlag, RegionFlag
 from langslice.core.stack.stack import Stack
+
+if TYPE_CHECKING:
+    from langslice.core.workspace import Workspace
 
 OLD_STATE_VERSION = 10
 OLD_STACK_VERSION = 11
@@ -266,3 +270,52 @@ def _old_arrays(store: Path) -> dict[str, np.ndarray]:
             footprint = name == "footprint"
             held[name] = data if footprint else np.stack([data[1], data[0]], -1).astype(np.float32)
     return held
+
+
+def anchored(state: Stack, workspace: Workspace) -> None:
+    """Hold each transform written as six numbers ``[a, b, tx, c, d, ty]`` (0.3's, format 11's,
+    a host's) as its anchoring, where it enters: the numbers are on the oriented preview render,
+    relative to the section's first placement (centred on the plane's anatomy at true scale). A
+    deformation fitted on the numbers stays applied; a section that cannot be placed keeps them.
+    """
+    from langslice.core.geometry.affine import pixel_center_map, turned
+    from langslice.core.geometry.linear_placement import anchoring_of
+    from langslice.core.maps.section_maps import physical_of, section_frame
+    from langslice.core.sections.reading import prepared_size
+    from langslice.core.sections.renders import PREVIEW_LONG_EDGE
+    from langslice.core.stack.record_store import linear_key
+
+    for record in state.slices:
+        held = record.transform
+        if held is None or held.params is None or len(held.params) != 6:
+            continue
+        before = linear_key(state, record)
+        first = record.model_copy(update={"transform": None, "deformation": None})
+        try:
+            frame = section_frame(state, workspace, first)
+        except (OSError, ValueError):
+            continue
+        working = workspace.working_size(record.id)[0]
+        width, height = turned(
+            prepared_size(working, max_long_edge=PREVIEW_LONG_EDGE), first.rotation_deg
+        )
+        a, b, tx, c, d, ty = (float(v) for v in held.params)
+        six = np.array(
+            [[a, b * width / height, tx * width], [c * height / width, d, ty * height], [0, 0, 1]]
+        )
+        to_fixed = pixel_center_map((width, height), frame.fixed_size)
+        first_map = frame.placement.pixels_to_plane(frame.spacing_mm)
+        planes = frame.placement.on(workspace.atlas)
+        anchoring = anchoring_of(
+            first_map @ to_fixed @ six @ np.linalg.inv(to_fixed), frame.fixed_size, planes
+        )
+        physical = held.physical or physical_of(
+            anchoring, frame.fixed_size, frame.spacing_mm, planes
+        )
+        record.transform = held.model_copy(
+            update={"fraction_to_plane_mm": anchoring, "params": None, "physical": physical}
+        )
+        if record.deformation is not None and record.deformation.linear_key == before:
+            record.deformation = record.deformation.model_copy(
+                update={"linear_key": linear_key(state, record)}
+            )

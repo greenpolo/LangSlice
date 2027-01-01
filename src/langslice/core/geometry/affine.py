@@ -1,4 +1,4 @@
-"""In-plane affines between pixel grids, and the normalized six-number convention."""
+"""In-plane affines between pixel grids."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 from PIL import Image
-
-IDENTITY_PARAMS = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
 
 
 def affine_grid(matrix: np.ndarray, size: tuple[int, int], stride: int = 1) -> np.ndarray:
@@ -48,7 +46,7 @@ def pixel_fraction_map(
     return np.array([[sx, 0.0, x0 + 0.5 * sx], [0.0, sy, y0 + 0.5 * sy], [0.0, 0.0, 1.0]])
 
 
-def orientation_matrix(size: tuple[int, int], rotation_deg: int, flip: bool) -> np.ndarray:
+def orientation_matrix(size: tuple[int, int], rotation_deg: int, *, flip: bool) -> np.ndarray:
     """3x3: pixel centres of an unturned render of *size* onto the render turned (PIL's
     counter-clockwise quarter turns) and then flipped."""
     width, height = float(size[0]), float(size[1])
@@ -75,10 +73,10 @@ def turned(size: tuple[int, int], rotation_deg: int) -> tuple[int, int]:
     return (size[1], size[0]) if int(rotation_deg) % 180 == 90 else (size[0], size[1])
 
 
-def orientation_fractions(rotation_deg: int, flip: bool) -> np.ndarray:
+def orientation_fractions(rotation_deg: int, *, flip: bool) -> np.ndarray:
     """3x3: :func:`orientation_matrix` on fractions (0 to 1 edge to edge)."""
     unit = pixel_fraction_map((1, 1))
-    return unit @ orientation_matrix((1, 1), rotation_deg, flip) @ np.linalg.inv(unit)
+    return unit @ orientation_matrix((1, 1), rotation_deg, flip=flip) @ np.linalg.inv(unit)
 
 
 def resize_long_edge(image: Image.Image, long_edge: int) -> Image.Image:
@@ -96,30 +94,20 @@ def resize_long_edge(image: Image.Image, long_edge: int) -> Image.Image:
 
 @dataclass(frozen=True)
 class AffineParts:
-    """A 2x3 affine as :func:`decompose_affine` reads it, rounded; the shifts are the input's
-    own ``tx``/``ty``."""
+    """A 2x3 affine's linear part as :func:`decompose_affine` reads it, rounded."""
 
     rotation_deg: float
     scale_x: float
     scale_y: float
     shear: float
-    translate_x_frac: float
-    translate_y_frac: float
     mirrored: bool
 
 
-def decompose_affine(
-    params_or_matrix: npt.ArrayLike, size: tuple[int, int] | None = None
-) -> AffineParts:
-    """A 2x3 affine (or the six normalized numbers) as rotation, scales, shear and shift:
-    ``M = R(rotation) . [[sx, shear*sx], [0, sy]]`` by QR, ``scale_y`` negative exactly when
-    it mirrors. Six numbers live on fractions of the frame; pass *size* to read them in its
-    pixels instead."""
-    values = np.asarray(params_or_matrix, dtype=np.float64).reshape(2, 3)
-    (a, b, tx), (c, d, ty) = values[0], values[1]
-    if size is not None:
-        width, height = float(size[0]), float(size[1])
-        b, c = b * width / height, c * height / width
+def decompose_affine(matrix: npt.ArrayLike) -> AffineParts:
+    """A 2x3 affine's linear part as rotation, scales and shear: ``M = R(rotation) . [[sx,
+    shear*sx], [0, sy]]`` by QR, ``scale_y`` negative exactly when it mirrors."""
+    values = np.asarray(matrix, dtype=np.float64).reshape(2, 3)
+    (a, b, _tx), (c, d, _ty) = values[0], values[1]
     scale_x = float(math.hypot(a, c))
     determinant = float(a * d - b * c)
     rotation = math.degrees(math.atan2(-c, a)) if scale_x > 0 else 0.0
@@ -130,32 +118,5 @@ def decompose_affine(
         scale_x=round(scale_x, 4),
         scale_y=round(scale_y, 4),
         shear=round(shear, 4),
-        translate_x_frac=round(float(tx), 4),
-        translate_y_frac=round(float(ty), 4),
         mirrored=determinant < 0,
     )
-
-
-def denormalized_affine(params: npt.ArrayLike, size: tuple[int, int]) -> np.ndarray:
-    """The inverse of :func:`normalized_affine`: six numbers back to pixels."""
-    a, b, tx, c, d, ty = (float(v) for v in np.asarray(params, dtype=np.float64).reshape(6))
-    width, height = float(size[0]), float(size[1])
-    return np.array(
-        [[a, b * width / height, tx * width], [c * height / width, d, ty * height]],
-        dtype=np.float64,
-    )
-
-
-def normalized_affine(matrix: np.ndarray, size: tuple[int, int]) -> list[float]:
-    """A pixel-space 2x3 on a frame of *size* as the six numbers ``[a, b, tx, c, d, ty]``
-    on its fractions."""
-    width, height = size
-    (a, b, tx), (c, d, ty) = matrix[0], matrix[1]
-    return [
-        float(a),
-        float(b) * height / width,
-        float(tx) / width,
-        float(c) * width / height,
-        float(d),
-        float(ty) / height,
-    ]

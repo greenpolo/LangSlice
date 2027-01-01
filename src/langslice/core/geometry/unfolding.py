@@ -20,18 +20,13 @@ class Unfolding:
 UNFOLDING = Unfolding()
 
 
-def jacobian_ratio(points: np.ndarray) -> np.ndarray:
+def _jacobian_ratio(points: np.ndarray) -> np.ndarray:
     """Each pixel's Jacobian determinant of *points* ``(H, W, 2)``, against the median's size."""
     held = np.asarray(points, dtype=np.float64)
-    dx_dy, dx_dx = np.gradient(held[..., 0])
-    dy_dy, dy_dx = np.gradient(held[..., 1])
-    determinant = dx_dx * dy_dy - dx_dy * dy_dx
+    dx: list[np.ndarray] = np.gradient(held[..., 0])
+    dy: list[np.ndarray] = np.gradient(held[..., 1])
+    determinant = dx[1] * dy[0] - dx[0] * dy[1]
     return determinant / (float(np.median(np.abs(determinant))) or 1.0)
-
-
-def folds(points: np.ndarray) -> bool:
-    """Whether any pixel of *points* is folded (:class:`Unfolding`)."""
-    return bool((jacobian_ratio(points) < UNFOLDING.min_jacobian).any())
 
 
 def unfold(points: np.ndarray, linear: np.ndarray) -> tuple[np.ndarray, float]:
@@ -44,7 +39,7 @@ def unfold(points: np.ndarray, linear: np.ndarray) -> tuple[np.ndarray, float]:
     moved = base + residual
     sigma = 0.0
     for sigma in UNFOLDING.sigmas_px:
-        folded = (jacobian_ratio(moved) < UNFOLDING.min_jacobian).astype(np.float32)
+        folded = (_jacobian_ratio(moved) < UNFOLDING.min_jacobian).astype(np.float32)
         if not folded.any():
             break
         reach = int(np.ceil(3 * sigma))
@@ -53,6 +48,6 @@ def unfold(points: np.ndarray, linear: np.ndarray) -> tuple[np.ndarray, float]:
         smooth = np.stack(
             [cv2.GaussianBlur(residual[..., k], (0, 0), sigma) for k in range(2)], axis=-1
         )
-        residual = residual + (smooth - residual) * weight
+        residual += (smooth - residual) * weight
         moved = base + residual
     return moved.astype(np.float64), float(sigma)

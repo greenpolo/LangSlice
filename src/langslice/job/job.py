@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -17,7 +18,7 @@ from langslice.core.jsonable import to_jsonable
 from langslice.core.refusal import RefusedError
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
-from langslice.core.stack import record_store
+from langslice.core.stack import legacy, record_store
 from langslice.core.stack.section import SectionRecord
 from langslice.core.stack.stack import Stack, initial_positions
 from langslice.job.folder import recent
@@ -64,7 +65,7 @@ def _files(folder: str | os.PathLike[str], workspace: Workspace) -> StackFiles:
     """The job folder's files; refused when it holds another image folder's job."""
     layout = JobLayout(Path(folder).absolute(), Path(workspace.image_folder).absolute())
     check_owner(layout)
-    return StackFiles(layout)
+    return StackFiles(layout, functools.partial(legacy.anchored, workspace=workspace))
 
 
 def _finite(value: object) -> bool:
@@ -135,6 +136,7 @@ class Job:
         else:
             state = ingest(spec, workspace)
             apply_host_inputs(state, spec)
+            legacy.anchored(state, workspace)
             check_damaged_regions(state, spec, workspace)
         job = cls(state, spec, files, workspace, persist=True)
         job.commit()

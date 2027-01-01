@@ -251,7 +251,7 @@ def _row(stack: Placed, frame: DmcFrame, section: SectionRecord) -> _Row:
         return _Row(section.id, filename, None, None, f"image not written: {error}")
     size = (frame.x.size, frame.y.size)
     image = np.asarray(Image.fromarray(plane).resize(size, Image.Resampling.BILINEAR), np.uint8)
-    problem = placement_problem(state, section)
+    problem = placement_problem(section)
     if problem is not None:
         return _Row(section.id, filename, image, None, problem)
     try:

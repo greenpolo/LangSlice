@@ -16,9 +16,13 @@ from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
 from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.linear_placement import digest
 from langslice.core.geometry.transforms import AffineTransform
-from langslice.core.geometry.triangulation import DegenerateMesh, PiecewiseAffine, visualign_mesh
+from langslice.core.geometry.triangulation import (
+    DegenerateMeshError,
+    PiecewiseAffine,
+    visualign_mesh,
+)
 from langslice.core.geometry.warp_fields import mesh_fields, sample_field
-from langslice.core.maps.section_maps import render_sizes, section_frame
+from langslice.core.maps.section_maps import section_frame
 from langslice.core.pictures.frame import Frame, frames_of
 from langslice.core.refusal import RefusedError
 from langslice.core.stack import record_store
@@ -183,7 +187,7 @@ def _section_end(
             f"{here}: a section endpoint is picture, x and y, or file_px: 2 finite numbers."
         ) from None
     if isinstance(end, FilePoint):
-        size = np.asarray(render_sizes(workspace, record.id).file_size, dtype=np.float64)
+        size = np.asarray(workspace.file_size(record.id), dtype=np.float64)
         fraction = (np.asarray(end.file_px, dtype=np.float64) + 0.5) / size
         lands = f"{here}: file_px {list(end.file_px)} lands"
         _inside(fraction, np.ones(2), lands, FILE_UNIT, "section")
@@ -367,7 +371,7 @@ def _mesh(
     """The VisuAlign mesh of the pairs and the four fixed corners; invalid geometry is refused."""
     try:
         return visualign_mesh(source, target, size=size)
-    except DegenerateMesh as exc:
+    except DegenerateMeshError as exc:
         groups = "; ".join(
             ", ".join("a fixed corner" if i < 4 else names[i - 4] for i in group)
             for group in exc.vertices[:6]
@@ -431,7 +435,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
     try:
         frame = section_frame(job.state, workspace, record)
         size, mm = frame.fixed_size, frame.spacing_mm
-        turn = AffineTransform(orientation_fractions(record.rotation_deg, record.flip))
+        turn = AffineTransform(orientation_fractions(record.rotation_deg, flip=record.flip))
         source = turn.transform_points([p.section_fraction_xy for p in pairs]) * size - 0.5
         to_pixels = AffineTransform(frame.placement.plane_to_pixels(mm))
         target = to_pixels.transform_points([p.atlas_native_xy for p in pairs])

@@ -44,12 +44,8 @@ def _tile_label(record: SectionRecord) -> str:
 
 
 def _stored_scale(section: SectionRecord) -> float:
-    held = section.transform
-    shape = None if held is None else held.physical
-    if held is not None and held.params is not None and len(held.params) == 6:
-        a, b, _tx, c, d, _ty = (float(v) for v in held.params)
-        det = abs(a * d - b * c)
-    elif shape is not None and shape.scale_x is not None and shape.scale_y is not None:
+    shape = None if section.transform is None else section.transform.physical
+    if shape is not None and shape.scale_x is not None and shape.scale_y is not None:
         det = abs(float(shape.scale_x) * float(shape.scale_y))
     else:
         return 1.0

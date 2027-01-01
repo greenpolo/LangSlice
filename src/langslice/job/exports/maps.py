@@ -189,7 +189,7 @@ def section_maps(
 def placed_maps(stack: Placed, record: SectionRecord, *, full_resolution: bool) -> SectionMaps:
     """One section's maps as :func:`write_maps` writes them; ``ValueError`` for a section
     without a placement or whose record or file cannot be read."""
-    problem = placement_problem(stack.state, record)
+    problem = placement_problem(record)
     if problem is not None:
         raise ValueError(f"{record.id}: {problem}")
     frame = section_frame(stack.state, stack.workspace, record)

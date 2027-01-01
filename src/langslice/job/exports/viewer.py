@@ -106,8 +106,10 @@ class Orientation:
     def of(cls, file_size: tuple[int, int], rotation_deg: int, flip: bool) -> Orientation:
         """The orientation of a file of *file_size* shown turned by *rotation_deg*, *flip*."""
         size = turned(file_size, rotation_deg)
-        stored = section_grid(file_size, size, rotation_deg, flip, space="stored", spacing_mm=1.0)
-        shown = section_grid(size, size, rotation_deg, flip, space="oriented", spacing_mm=1.0)
+        stored = section_grid(
+            file_size, size, rotation_deg, flip=flip, space="stored", spacing_mm=1.0
+        )
+        shown = section_grid(size, size, rotation_deg, flip=flip, space="oriented", spacing_mm=1.0)
         centres = np.linalg.inv(shown.affine) @ stored.affine
         exact = np.rint(_shift(0.5, 0.5) @ centres @ _shift(-0.5, -0.5))
         return cls((int(file_size[0]), int(file_size[1])), size, exact)
@@ -411,7 +413,7 @@ def _borders(
 ) -> Borders:
     """Trace *plan*'s borders in every layer it is placed in."""
     record, final = plan.record, layers[0]
-    problem = placement_problem(final.placed.state, record)
+    problem = placement_problem(record)
     if problem is not None:
         return Borders("unplaced", [], None, set(), problem)
     try:
@@ -427,7 +429,7 @@ def _borders(
         jobs.append(("linear", final.placed, frame, None))
     for layer in layers[1:]:
         other = layer.by_file.get(plan.file)
-        if other is None or placement_problem(layer.placed.state, other) is not None:
+        if other is None or placement_problem(other) is not None:
             continue
         try:
             other_frame = section_frame(layer.placed.state, layer.placed.workspace, other)

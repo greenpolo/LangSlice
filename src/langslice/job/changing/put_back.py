@@ -45,7 +45,7 @@ def put_back(
     section, one named twice, or an unknown one."""
     if not sections:
         raise RefusedError("Name the sections to put back.")
-    snapshot = read_snapshot(snapshot_path, job.layout.folder)
+    snapshot = read_snapshot(snapshot_path, job)
     with job.writing():
         named = named_sections(job.state, list(sections), unique=False)
         ids = [record.id for record in named]

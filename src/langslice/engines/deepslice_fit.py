@@ -20,9 +20,16 @@ from langslice.core.atlas.planes import SlicePlane
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusedError
+from langslice.core.stack.affine import StoredAffine
 from langslice.engines.registration import sections_of
 from langslice.job.imports.readers import RegistrationEntry, RegistrationFile
-from langslice.job.registration import Failed, Registration, Registrations, params_registration
+from langslice.job.registration import (
+    SCRIPT_KIND,
+    AffineFit,
+    Failed,
+    Registration,
+    Registrations,
+)
 from langslice.runtime import executor
 from langslice.runtime.files import scratch_folder
 from langslice.runtime.slots import gpu_turn
@@ -257,19 +264,17 @@ def deepslice(
         yaw = statistics.median(round(plane.yaw_deg, 3) for _, plane in rows)
         planes = {name: SlicePlane(round(plane.position_mm, 4), pitch, yaw) for name, plane in rows}
         at = _placements(reach, read, list(planes), planes)
-        params = {one.section_id: one.placement.params for one in at.placements}
+        placements = {one.section_id: one.placement for one in at.placements}
         for name, plane in planes.items():
-            one = reach.section(name).placed_at(plane.position_mm)
-            if name in params:
-                record = reach.records.get(name)
-                one = params_registration(
-                    reach,
-                    record,
-                    params[name],
+            one: Registration = reach.section(name).placed_at(plane.position_mm)
+            if name in placements:
+                transform = StoredAffine(
+                    kind=SCRIPT_KIND,
+                    fraction_to_plane_mm=placements[name].fraction_to_plane_mm,
+                    physical=placements[name].physical,
                     note=NOTE,
-                    position_mm=plane.position_mm,
-                    angles=plane.angles,
                 )
+                one = AffineFit(name, one.digest, reach, transform)
             made.append(one.at(position_mm=plane.position_mm, angles=plane.angles))
     failed: list[Failed] = []
     for answer in sorted(answers, key=lambda answer: answer.id):

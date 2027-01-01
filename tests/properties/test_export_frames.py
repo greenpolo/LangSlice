@@ -26,6 +26,7 @@ from langslice.core.atlas.atlas import BrainAtlas, BrainGlobeFacts, Structure
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.space import AtlasFacts
+from langslice.core.stack.affine import StoredAffine
 from langslice.job.exports.abba import abba_placement, atlas_um_to_world, rotations
 from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
 from langslice.job.exports.placed import AbbaFacts
@@ -40,7 +41,7 @@ from langslice.job.exports.quint import (
 )
 from langslice.job.exports.tps_landmarks import MAX_POINTS, world_landmarks
 from langslice.job.imports.placements import import_placements
-from langslice.job.registration import Registration, params_registration
+from langslice.job.registration import AffineFit, Registration
 from tests.slab_job import POSITIONS, moved_placement, opened_again, slab_job
 
 SECTIONS = list(POSITIONS)
@@ -209,15 +210,13 @@ def place(job: Any, places: list[float], cut: tuple[float, float], turned: list[
     assert moved.ok and all(row["status"] == OK for row in moved.rows), moved
 
 
-def stored_params(section: Any, params: Any, plane: Any) -> Registration:
-    """The six numbers *params* at *plane* as a registration of *section*, not written."""
-    record = section.reach.records.get(section.id)
-    return params_registration(
-        section.reach,
-        record,
-        params,
-        position_mm=plane.position_mm,
-        angles=(plane.pitch_deg, plane.yaw_deg),
+def imported_registration(section: Any, placement: Any, plane: Any) -> Registration:
+    """An imported placement at *plane* as a registration of *section*, not written."""
+    held = StoredAffine(
+        kind="imported", fraction_to_plane_mm=placement.fraction_to_plane_mm, note="imported"
+    )
+    return AffineFit(section.id, section.digest, section.reach, held).at(
+        position_mm=plane.position_mm, angles=(plane.pitch_deg, plane.yaw_deg)
     )
 
 
@@ -440,7 +439,7 @@ def test_an_anchoring_read_into_a_job_with_no_pixel_size_keeps_its_in_plane_map(
             assert {row.pixel_size_source for row in rows.values()} == {"uncalibrated"}
             planes = {name: rows[name].placement.plane for name in SECTIONS}
             made = [
-                stored_params(again.section(name), rows[name].placement.params, planes[name]).at(
+                imported_registration(again.section(name), rows[name].placement, planes[name]).at(
                     position_mm=planes[name].position_mm,
                     angles=(planes[name].pitch_deg, planes[name].yaw_deg),
                 )

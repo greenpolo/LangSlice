@@ -31,8 +31,8 @@ def fixed_image_from(value: FixedGiven, section: Section) -> Image:
         return value
     if isinstance(value, str):
         return section.image(value)
-    if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
-        layers = [section.image(str(name)) for name in value]
+    if isinstance(value, (list, tuple)):
+        layers = [section.image(name) for name in value]
         return layers[0].with_array(np.stack([layer.array for layer in layers], axis=-1))
     array = np.asarray(value)
     width, height = section.fixed_size

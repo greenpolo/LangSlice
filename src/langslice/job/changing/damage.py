@@ -10,11 +10,7 @@ from langslice.core.atlas.regions import has_sides
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusedError
-from langslice.core.sections.damage import (
-    checked_entries,
-    damage_picture,
-    side_pair_refusal,
-)
+from langslice.core.sections.damage import checked_entries, damage_picture, side_pair_refusal
 from langslice.core.stack.stack import named_section
 
 if TYPE_CHECKING:
@@ -35,30 +31,22 @@ class DamageRegions:
     pictures: list[Picture] = field(default_factory=list)
     render_failed: str | None = None
 
-    @property
-    def touched(self) -> list[str]:
-        return [self.id] if self.written else []
-
 
 def mark_damage(
     job: Job,
     workspace: Workspace,
-    section: object,
+    section: str,
     regions: Sequence[str],
-    note: str = "",
+    note: str,
     *,
-    picture_edge: int | None = None,
+    picture_edge: int,
 ) -> DamageRegions:
     """Set *section*'s marked regions to *regions* (atlas acronyms or ids, ``"<acronym>:left"``
-    for one side; empty clears them) with *note*, as one write; a host's note stays first.
-    With *picture_edge* the result carries the marked regions' picture (``render_failed`` when
-    it fails, the write standing). Refused, nothing written, for an unknown section, region or
-    side, or a side the section's placement does not have.
-    """
-    if isinstance(regions, (str, bytes)) or not isinstance(regions, Sequence):
-        raise RefusedError("regions must be a list of acronyms or ids")
+    for one side; empty clears them) with *note*, as one write; a host's note stays first. The
+    result carries the marked regions' picture at *picture_edge* (``render_failed`` when it
+    fails, the write standing). Refused, nothing written, for an unknown section, region or
+    side, or a side the section's placement does not have."""
     names = checked_entries(workspace.atlas, regions, job.state.plane)
-
     with job.writing():
         state = job.state
         record = named_section(state, section)
@@ -67,7 +55,7 @@ def mark_damage(
             if sides is not None:
                 raise sides
         by_user = record.id in job.host_damaged
-        agent = str(note or "").strip() if names else ""
+        agent = note.strip() if names else ""
         user = (job.spec.inputs.damaged or {}).get(record.id, "").strip()
         joined = "; ".join(dict.fromkeys(text for text in (user, agent) if text))
         after = (names, joined if by_user else agent)
@@ -77,7 +65,7 @@ def mark_damage(
             job.commit()
     drawn: list[Picture] = []
     failed: str | None = None
-    if picture_edge is not None and record.damaged_regions:
+    if record.damaged_regions:
         try:
             drawn = [
                 damage_picture(

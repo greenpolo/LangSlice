@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import importlib
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
-from scipy import ndimage
 
 Order = Literal[0, 1]
 """How an image is read between its pixels: 0 the nearest pixel (labels kept exactly), 1 linear."""
 
-map_coordinates = cast("Callable[..., np.ndarray]", ndimage.map_coordinates)
-"""SciPy's ``map_coordinates``, typed."""
+
+def map_coordinates(
+    values: np.ndarray, coordinates: Sequence[np.ndarray], *, order: Order, mode: str
+) -> np.ndarray:
+    """SciPy's ``map_coordinates`` of *values* at *coordinates* (one array per axis), typed."""
+    sample: Callable[..., np.ndarray] = importlib.import_module("scipy.ndimage").map_coordinates
+    return np.asarray(sample(values, coordinates, order=order, mode=mode))
 
 
 @dataclass(frozen=True, eq=False)
@@ -35,7 +40,7 @@ class Image:
             raise ValueError(f"an image of {cols - 1} axes needs an array of {cols - 1} or more")
         object.__setattr__(self, "affine", affine)
 
-    def __array__(self, dtype: Any = None, copy: bool | None = None) -> np.ndarray:
+    def __array__(self, dtype: npt.DTypeLike = None, *, copy: bool | None = None) -> np.ndarray:
         held = np.asarray(self.array, dtype=dtype)
         return held.copy() if copy else held
 

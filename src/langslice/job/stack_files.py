@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -73,10 +74,12 @@ def snapshot_stack(path: Path, job_folder: Path) -> Stack:
 class StackFiles:
     """One job folder's state files: remembers each file's content and stamp as last read or
     written, so :meth:`save` writes only what changed and :meth:`refreshed` rereads only when
-    another process wrote. A file of an older format is remembered unwritten."""
+    another process wrote. A file of an older format is remembered unwritten. *anchor* converts
+    six-number transforms in each stack read (:func:`~langslice.core.stack.legacy.anchored`)."""
 
-    def __init__(self, layout: JobLayout) -> None:
+    def __init__(self, layout: JobLayout, anchor: Callable[[Stack], None] | None = None) -> None:
         self.layout = layout
+        self.anchor = anchor
         self._held: dict[Path, JsonValue] = {}
         self.stamps: dict[Path, Stamp] = {}
 
@@ -95,16 +98,19 @@ class StackFiles:
         readable = (OLD_STACK_VERSION, FORMAT_VERSION) if path == top else (OLD_STATE_VERSION,)
         try:
             version, fields = versioned(path, readable)
-            if version == OLD_STATE_VERSION:
-                return Stack.from_json(whole_stack(fields, self.layout.folder))
-            fields["slices"] = [self._row(str(sid), version) for sid in fields.pop("sections")]
-            if version == OLD_STACK_VERSION:
-                return Stack.from_json(whole_stack(fields, self.layout.folder))
-            state = Stack.from_json(fields)
+            if version != OLD_STATE_VERSION:
+                fields["slices"] = [self._row(str(sid), version) for sid in fields.pop("sections")]
+            if version == FORMAT_VERSION:
+                state = Stack.from_json(fields)
+            else:
+                state = Stack.from_json(whole_stack(fields, self.layout.folder))
         except (KeyError, TypeError, ValidationError) as exc:
             raise ValueError(f"{path}: {exc}") from exc
-        self._held = {self._path(s.id): s.to_json() for s in state.slices}
-        self._held[top] = _stack_fields(state)
+        if version == FORMAT_VERSION:
+            self._held = {self._path(s.id): s.to_json() for s in state.slices}
+            self._held[top] = _stack_fields(state)
+        if self.anchor is not None:
+            self.anchor(state)
         return state
 
     def _row(self, section_id: str, version: int) -> dict[str, Any]:

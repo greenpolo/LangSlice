@@ -16,8 +16,9 @@ class PhysicalAffine(Part):
     The five affine parameters the alignment tools take, plus the shear they cannot set.
     Every affine LangSlice makes gives all of them; a host's transform may give some, and an
     affine parameter it leaves out is None. Rotation is in degrees, counter-clockwise on the
-    picture; scales are 1 for none; shifts are in millimetres of the section; shear is 0 for
-    none; *pivot* is the rotation and scale centre as ``(x, y)`` canvas fractions.
+    picture; scales are 1 for none; shifts are millimetres of the section's centre from the
+    plane's anatomy's; shear is 0 for none; *pivot*, the rotation centre of 0.3's in canvas
+    fractions, is read and never written.
     """
 
     rotation_deg: Number | None = omitted()
@@ -46,11 +47,13 @@ Row3 = tuple[Number, Number, Number]
 class StoredAffine(Part):
     """Hold a section's in-plane affine, whatever made it.
 
-    *kind* says what made it (``elastix``, ``host``, ``imported``, a script's label; None for a
-    host's that does not say); *fraction_to_plane_mm* the 2x3 from fractions of the oriented
-    section to millimetres of the native atlas plane (QuickNII's anchoring), or *params* six
-    numbers ``[a, b, tx, c, d, ty]`` on the canvas centred on the plane's anatomy (a host's and
-    0.3's); *physical* the affine as parameters at *calibration*; *note* the maker's note.
+    *kind* says what made it (``script``, ``interactive``, ``imported``; None for a host's that
+    does not say); *fraction_to_plane_mm* the 2x3 from fractions of the oriented section to
+    millimetres of the native atlas plane (QuickNII's anchoring); *params* the six numbers a host
+    or 0.3 gave instead, read into an anchoring when the job opens
+    (:func:`~langslice.core.stack.legacy.anchored`); *physical* the affine as parameters
+    (:func:`~langslice.core.maps.section_maps.physical_of`; 0.3's at *calibration*); *note* the
+    maker's note.
     """
 
     kind: str | None = omitted()
@@ -69,12 +72,9 @@ class StoredAffine(Part):
     @property
     def mirrored(self) -> bool:
         """Whether the 2 x 2 part has a negative determinant."""
-        if self.fraction_to_plane_mm is not None:
-            (a, b, _tx), (c, d, _ty) = self.fraction_to_plane_mm
-        elif self.params is not None and len(self.params) == 6:
-            a, b, _tx, c, d, _ty = self.params
-        else:
+        if self.fraction_to_plane_mm is None:
             return False
+        (a, b, _tx), (c, d, _ty) = self.fraction_to_plane_mm
         return float(a) * float(d) - float(b) * float(c) < 0
 
 
