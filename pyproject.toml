@@ -94,10 +94,12 @@ dependencies = [
     # Olympus VSI (bioio-bioformats, GPL-2, through bffile and scyjava, which
     # download a Java runtime and the Bio-Formats libraries on first use);
     # tiffslide for Aperio SVS and Hamamatsu NDPI (3.0.1, the last release on
-    # Python 3.11, with tifffile under 2026.5.2 and zarr under 3.2).
+    # Python 3.11, with tifffile under 2026.5.2 and zarr under 3.2). nd2
+    # memory-maps an uncompressed ND2, so a window is sliced from its frame.
     "bioio>=3",
     "bioio-czi",
     "bioio-nd2",
+    "nd2>=0.10",
     "bioio-lif",
     "bioio-ome-tiff",
     "bioio-ome-zarr",

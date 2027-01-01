@@ -1,10 +1,11 @@
 """Slide files: each scene of a CZI, ND2, LIF, VSI, SVS, NDPI, OME-TIFF or OME-Zarr as a section.
 
 bioio's plugins read CZI, ND2, LIF, OME-TIFF and OME-Zarr, ``tiffslide`` reads SVS and NDPI, and
-Bio-Formats (``bioio-bioformats``, on a Java runtime fetched on first use) reads VSI; an
-OME-TIFF's windows are read through ``tifffile`` itself (:class:`TiffImages`). :func:`write_scene`
-writes a scene as a pyramidal OME-TIFF, whole or from its working level down (a working copy,
-whose full resolution is read from the slide through :func:`held_slide`).
+Bio-Formats (``bioio-bioformats``, on a Java runtime fetched on first use) reads VSI; an ND2's
+and an OME-TIFF's windows are read through ``nd2`` and ``tifffile`` themselves (:class:`Nd2Frames`,
+:class:`TiffImages`). :func:`write_scene` writes a scene as a pyramidal OME-TIFF, whole or from
+its working level down (a working copy, whose full resolution is read from the slide through
+:func:`held_slide`).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import os
 import re
 import shutil
 import threading
+import weakref
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -219,6 +221,61 @@ class DirectWindows(Protocol):
     def close(self) -> None: ...
 
 
+class Nd2Frames:
+    """An uncompressed ND2's frames as ``nd2`` memory-maps them: a window is sliced out of its
+    frame (bioio-nd2 copies the whole frame, every channel, for each window it reads). The file
+    is closed with the reader, or as Python exits."""
+
+    def __init__(self, path: str | Path) -> None:
+        import nd2
+
+        self.handle = nd2.ND2File(path)
+        weakref.finalize(self, self.handle.close)
+        loops = self.handle.loop_indices
+        self.frame_at = {
+            (at.get("P", 0), at.get("T", 0), at.get("Z", 0)): i for i, at in enumerate(loops)
+        }
+        self.looped_channels = any("C" in at for at in loops)
+        self.middle_z = self.handle.sizes.get("Z", 1) // 2
+        self.channels = self.handle.attributes.channelCount or 1
+        self.components = self.handle.components_per_channel
+
+    @staticmethod
+    def opened(path: str | Path, scenes: list[Scene]) -> Nd2Frames | None:
+        """*path*'s frames; None where a window would decode a whole frame (a JPEG 2000 or
+        compressed ND2), a channel is a loop of its own, or a scene of *scenes* (one per
+        position) has no frame of its size."""
+        found = Nd2Frames(path)
+        attributes = found.handle.attributes
+        size = (attributes.widthPx, attributes.heightPx)
+        framed = all(
+            scene.size == size and (scene.index, 0, found.middle_z) in found.frame_at
+            for scene in scenes
+        )
+        stored = attributes.compressionType
+        if found.handle.is_legacy or stored not in {None, "none"} or found.looped_channels:
+            framed = False
+        if not framed:
+            found.close()
+            return None
+        return found
+
+    def window(self, scene: Scene, plane: int, box: Box, /) -> np.ndarray:
+        x0, y0, x1, y1 = box
+        index = self.frame_at[scene.index, 0, self.middle_z]
+        width, height = scene.size
+        frame = np.asarray(self.handle.read_frame(index)).reshape(
+            self.channels, height, width, self.components
+        )
+        if scene.rgb:
+            return np.array(frame[0, y0:y1, x0:x1, :3])
+        channel, component = divmod(plane, self.components)
+        return np.array(frame[channel, y0:y1, x0:x1, component])
+
+    def close(self) -> None:
+        self.handle.close()
+
+
 class TiffImages:
     """An OME-TIFF's images through ``tifffile``: a window reads the tiles or strips it covers
     (bioio-ome-tiff decodes the whole plane for each window it reads)."""
@@ -267,8 +324,8 @@ class TiffImages:
 
 class BioioSlide:
     """A slide read through bioio: each scene's middle Z plane at the first time point (a CZI's
-    blue, green, red colour samples turned to red, green, blue), an OME-TIFF's windows through
-    :class:`TiffImages`."""
+    blue, green, red colour samples turned to red, green, blue), an uncompressed ND2's and an
+    OME-TIFF's windows through :class:`Nd2Frames` and :class:`TiffImages`."""
 
     def __init__(self, path: str | Path, kind: Reader) -> None:
         from bioio import BioImage
@@ -305,7 +362,9 @@ class BioioSlide:
                 )
             )
         self.direct: DirectWindows | None = None
-        if kind == "bioio-ome-tiff":
+        if kind == "bioio-nd2":
+            self.direct = Nd2Frames.opened(path, self.scenes)
+        elif kind == "bioio-ome-tiff":
             self.direct = TiffImages.opened(path, self.scenes)
         self.windows = kind in WINDOWED_BIOIO or self.direct is not None
 

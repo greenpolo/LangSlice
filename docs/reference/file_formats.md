@@ -193,20 +193,21 @@ micrometres (`PhysicalSizeX`, `PhysicalSizeY`): from the size set in QuPath for
 a QuPath image, else the slide's. Of a time series or a Z stack the first
 time point and the middle plane are written.
 
-A section of a CZI, LIF, SVS, NDPI, OME-Zarr or multi-image OME-TIFF slide,
-or of a QuPath image in one of those or a PNG, JPEG or TIFF, keeps a working
-copy: the levels from the
-smallest one at least 1536 pixels long, the pixels its working image is read
-from. Its full-resolution pixels (a zoom, the napari and run viewer exports,
-`Section.read_region`) are read from the slide, a window at a time; a slide
-missing or changed is refused, naming its path, and work on the working copy
-goes on. ABBA, Fiji and QuPath open a file, so their exports name the
-section's full copy, written from the slide the first time one is needed. A
-section of an ND2 or VSI slide, or one whose scene's long side is under 3072
-pixels, is written as a full copy when it is added: their readers read a
-window several times slower than a TIFF. An OME-TIFF's windows are read
-through `tifffile`. A record of format 1 lists full copies only, read as they
-are, and a section converted as a full copy stays one.
+A section of a CZI, LIF, SVS, NDPI, OME-Zarr, multi-image OME-TIFF or
+uncompressed ND2 slide, or of a QuPath image in one of those or a PNG, JPEG or
+TIFF, keeps a working copy: the levels from the smallest one at least 1536
+pixels long, the pixels its working image is read from. Its full-resolution
+pixels (a zoom, the napari and run viewer exports, `Section.read_region`) are
+read from the slide, a window at a time; a slide missing or changed is refused,
+naming its path, and work on the working copy goes on. ABBA, Fiji and QuPath
+open a file, so their exports name the section's full copy, written from the
+slide the first time one is needed. A section of a VSI slide or of a compressed
+or JPEG 2000 (legacy) ND2, or one whose scene's long side is under 3072 pixels,
+is written as a full copy when it is added: their readers read a window several
+times slower than a TIFF (a compressed ND2 is decoded a whole frame at a time).
+An ND2's windows are sliced from the frame `nd2` memory-maps, an OME-TIFF's
+read through `tifffile`. A record of format 1 lists full copies only, read as
+they are, and a section converted as a full copy stays one.
 
 `langslice-converted.json`: `format` (2); `files`, file name to `source` (the
 slide), `scene` (its index in the slide, from 0), `scene_name`, `source_size`
