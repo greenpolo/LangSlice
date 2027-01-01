@@ -25,7 +25,8 @@ its own. A failed section is in `.failed` with its refusal, which says why.
 - *initial_transform*: None (the section's placement), a `Transform` (`langslice.AffineTransform`),
   a registration holding a transform (`section.transform_from(matrix)`), or `"current"`
   (placement and deformation).
-- *fixed_mask*: a fixed image grid array (bool, or weights in 0..1) or an `Image`;
+- *fixed_mask*: a fixed image grid array (bool, or weights in 0..1, which FireANTs weighs by
+  and Elastix keeps at 0.5 or more) or an `Image`;
   *moving_mask*: a bool array on the section's native plane (`section.plane.mask(regions)`) or
   an `Image`. No mask by default.
 - *damage*: the section's marked damage (`mark_damage`), widened by
@@ -52,15 +53,14 @@ its own. A failed section is in `.failed` with its refusal, which says why.
     FireANTs pulls the tissue within `landmark_radius_um` (500 µm) of each landmark over as one.
     A method of your own gets them as `landmarks=` (a `langslice.Landmarks` of physical points)
     only when some are given.
-  - Check (2027-01-01, by eye, one start per section from an agent's placement, 7 damaged
-    sections of PV rat 25205 and PV mouse 81266): the B-spline with `edge_pull=3` and
-    `ignore_atlas_beyond_um=300` left lost cerebellum empty with the edge on the outline, and
-    came closest to the agent's own warp on 4 of 7. SyN with the same terms stretched tissue
-    over lost cerebellum on 4 of 7: its smooth warp carries the edge pull across the lost atlas
-    inside the 300 µm. On three of those four, `edge_pull=0` left the lost area empty, 1
-    filled a little of it, and a 200 µm `smoothness_um` filled more. No setting emptied a
-    narrow notch with tissue on three sides, all of it within 300 µm of tissue. Neither term
-    helps a piece that moved (a forebrain split in two).
+  - *lost_atlas_falloff_um*: on the moving side, the atlas's brain where the section has no
+    tissue at the start is weighed by a Gaussian of its distance to the tissue (this sigma), so
+    lost tissue's atlas counts less the further it lies from the tissue. FireANTs weighs every
+    pixel by its mask's value; Elastix's masks are binary, so it keeps the atlas within 1.18
+    sigmas of the tissue.
+  - Inside *ignore_atlas_beyond_um*, *edge_pull* still pulls the tissue's edge toward lost
+    atlas next to it, and how far the tissue follows is the method's stiffness: SyN's smoothed
+    updates carry it further than the B-spline's bending penalty does.
   - `FireantsSyNRegistration(loss=...)` adds a loss of your own, `loss(moved, fixed, mask)` on
     the images' channels warped to SyN's midpoint, to the fit's.
 

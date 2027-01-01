@@ -211,3 +211,34 @@ def test_landmarks_reach_the_method_in_its_images_points_and_back_on_the_fixed_g
         assert np.allclose(shift_px, [[4.0 / TRUE_PLACEMENT[0, 0], 0.0]] * 2, atol=1e-6)
         bad = engines.register(section, Still(), terms=langslice.FitTerms(landmarks=[[1, 2, 3]]))
         assert "one row per landmark" in bad.failed[0].refusal.message
+
+
+def test_lost_atlas_falloff_weighs_the_atlas_without_tissue_by_its_distance() -> None:
+    """``lost_atlas_falloff_um`` leaves the atlas over the tissue at weight 1 and weighs the
+    atlas's brain where there is no tissue by a Gaussian of its distance to the tissue."""
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [FIRST])
+        section = job.section(FIRST)
+        width, height = section.fixed_size
+        tissue = np.zeros((height, width), bool)
+        tissue[:, : width // 3] = True
+        still = Still()
+        terms = langslice.FitTerms(tissue_mask=tissue, lost_atlas_falloff_um=100.0)
+        assert not engines.register(section, still, terms=terms).failed
+        seen = still.seen[0]
+        assert mask_of(seen["fixed_mask"]) is None
+        grid = on_fixed_grid(
+            section.image("preprocessed"),
+            seen["moving"],
+            initial_transform=seen["initial_transform"],
+            moving_mask=seen["moving_mask"],
+        )
+        weight = grid.moving_mask
+        assert weight is not None
+        step_um = section.spacing_mm * 1000.0
+        row = height // 2
+        near_col = width // 3 + round(50 / step_um)
+        far_col = width // 3 + round(400 / step_um)
+        assert np.allclose(weight[1:-1, 1 : width // 3 - 1], 1.0)
+        assert 0.6 < weight[row, near_col] < 1.0
+        assert weight[row, far_col] < 0.01

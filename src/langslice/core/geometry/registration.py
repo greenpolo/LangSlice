@@ -21,7 +21,8 @@ IDENTITY_TOLERANCE = 1e-9
 """How far from the identity an index map may be and still read a grid as it is."""
 
 MASK_THRESHOLD = 0.5
-"""A mask pixel of this value or more is compared (a weight, or True)."""
+"""A mask pixel of this value or more is compared by a method whose masks are binary (Elastix);
+FireANTs weighs each pixel by the mask's value."""
 
 
 @dataclass(frozen=True)
@@ -107,7 +108,8 @@ class RegistrationMethod(Protocol):
 @dataclass(frozen=True)
 class FixedGrid:
     """One registration on the fixed image's grid: ``fixed`` and ``moving`` ``(H, W, C)``
-    float32 (the moving read through the initial transform), ``(H, W)`` bool masks or None,
+    float32 (the moving read through the initial transform), ``(H, W)`` float32 mask weights
+    in 0..1 or None,
     one weight per channel, the grid's physical ``spacing`` and ``origin``, and the landmarks
     (their moving points brought onto this grid through the initial transform) or None.
     Arrays and numbers only, so it travels to another process; the caller keeps the initial
@@ -190,13 +192,15 @@ def _per_channel(
 def _mask(
     mask: Image | np.ndarray | None, own: Image, transform: Transform, reference: Image, name: str
 ) -> np.ndarray | None:
-    """A mask on *reference*'s grid: an array on *own*'s grid, or an :class:`Image`."""
+    """A mask on *reference*'s grid, float32 weights in 0..1: an array on *own*'s grid (bool or
+    weights), or an :class:`Image`."""
     if mask is None:
         return None
     if not isinstance(mask, Image) and np.shape(mask) != own.shape:
         raise ValueError(f"{name} is {np.shape(mask)}; its image is {own.shape}")
-    held = mask if isinstance(mask, Image) else own.with_array(np.asarray(mask))
-    return np.asarray(resampled(held, transform, reference, order=0)) >= MASK_THRESHOLD
+    held = mask if isinstance(mask, Image) else own.with_array(np.asarray(mask, np.float32))
+    values = np.asarray(resampled(held, transform, reference, order=0), np.float32)
+    return np.clip(np.nan_to_num(values), 0.0, 1.0)
 
 
 def on_fixed_grid(

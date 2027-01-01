@@ -27,6 +27,7 @@ from langslice.core.geometry.registration import (
     RegistrationResult,
     channels,
     per_channel,
+    resampled,
 )
 from langslice.core.geometry.transforms import Transform
 from langslice.core.plain import plain_numbers
@@ -235,7 +236,11 @@ class FitTerms:
     atlas's from as far as the blur reaches. *ignore_atlas_beyond_um* leaves out, on both sides,
     what lies further than that from the tissue at the start: empty slide on the fixed side, and
     on the moving side the atlas there (lost tissue's atlas, which would otherwise pull the
-    tissue's edge out over it). *landmarks* rows are ``[x, y, atlas_x, atlas_y]`` or with a
+    tissue's edge out over it). *lost_atlas_falloff_um* weighs, on the moving side, the atlas
+    where the section has no tissue at the start by a Gaussian of its distance to the tissue
+    (this sigma), so lost tissue's atlas counts less the further it lies from what is there; a
+    method with binary masks (Elastix) keeps the atlas weighed 0.5 or more, the atlas within
+    1.18 sigmas. *landmarks* rows are ``[x, y, atlas_x, atlas_y]`` or with a
     weight after them: a fixed image grid pixel and the native atlas pixel it belongs at (the
     coordinates of ``native_xy`` and ``landmark_warp``), pulled together inside the fit."""
 
@@ -243,6 +248,7 @@ class FitTerms:
     edge_pull: float = 0.0
     edge_sigma_um: float = 100.0
     ignore_atlas_beyond_um: float | None = None
+    lost_atlas_falloff_um: float | None = None
     atlas_mask: np.ndarray | None = None
     landmarks: npt.ArrayLike | None = None
 
@@ -251,11 +257,16 @@ def _tissue(terms: FitTerms, section: Section) -> np.ndarray | None:
     """The tissue mask, bool on the fixed image grid; refused where a term needs one."""
     from langslice.job.masks import mask_weights
 
-    needs = terms.edge_pull > 0 or terms.ignore_atlas_beyond_um is not None
+    needs = (
+        terms.edge_pull > 0
+        or terms.ignore_atlas_beyond_um is not None
+        or terms.lost_atlas_falloff_um is not None
+    )
     if terms.tissue_mask is None:
         if needs:
             raise RefusedError(
-                "edge_pull and ignore_atlas_beyond_um need tissue_mask: a bool array on the "
+                "edge_pull, ignore_atlas_beyond_um and lost_atlas_falloff_um need tissue_mask: a "
+                "bool array on the "
                 "fixed image grid, the tissue you made"
             )
         return None
@@ -291,13 +302,7 @@ def _edge_images(
         raise RefusedError(
             f"edge_pull needs the moving image on the plane's native pixels {native.shape[:2]}"
         )
-    given = terms.atlas_mask
-    if given is None:
-        brain = np.asarray(native.array) > 0
-    elif given.shape[:2] == native.shape[:2]:
-        brain = np.asarray(given, np.float32) >= 0.5
-    else:
-        raise RefusedError(f"atlas_mask is a bool array on the native plane {native.shape[:2]}")
+    brain = _brain(native, terms)
     native_um = float(min(section.plane.px_um))
     sigma_um = float(terms.edge_sigma_um)
     tissue_edge = _blurred(tissue, sigma_um / 1000.0 / section.spacing_mm)
@@ -306,6 +311,36 @@ def _edge_images(
         fixed.with_array(np.concatenate([channels(fixed), tissue_edge[..., None]], axis=-1)),
         moving.with_array(np.concatenate([channels(moving), atlas_edge[..., None]], axis=-1)),
     )
+
+
+def _brain(native: Image, terms: FitTerms) -> np.ndarray:
+    """The atlas's brain on the native plane, bool: *atlas_mask*, or every labelled pixel."""
+    given = terms.atlas_mask
+    if given is None:
+        return np.asarray(native.array) > 0
+    if given.shape[:2] != native.shape[:2]:
+        raise RefusedError(f"atlas_mask is a bool array on the native plane {native.shape[:2]}")
+    return np.asarray(given, np.float32) >= 0.5
+
+
+def _falloff(
+    tissue: np.ndarray, native: Image, initial: Transform, terms: FitTerms, section: Section
+) -> Image:
+    """The weight of each fixed grid pixel's atlas at the start, 0..1: where the atlas has brain
+    and the section no tissue, a Gaussian of the distance to the tissue (sigma
+    *lost_atlas_falloff_um*); 1 elsewhere."""
+    falloff_um = float(terms.lost_atlas_falloff_um or 0.0)
+    if falloff_um <= 0:
+        raise RefusedError(f"lost_atlas_falloff_um is more than 0; got {falloff_um}")
+    grid = _fixed_grid(section)
+    brain = resampled(
+        native.with_array(_brain(native, terms).astype(np.uint8)), initial, grid, order=0
+    )
+    lost = (np.asarray(brain) > 0) & ~tissue
+    apart_px = cv2.distanceTransform((~tissue).astype(np.uint8), cv2.DIST_L2, 5)
+    apart_um = np.asarray(apart_px, np.float32) * section.spacing_mm * 1000.0
+    weight = np.where(lost, np.exp(-0.5 * (apart_um / falloff_um) ** 2), 1.0)
+    return grid.with_array(weight.astype(np.float32))
 
 
 def _blurred(mask: np.ndarray, sigma_px: float) -> np.ndarray:
@@ -425,6 +460,9 @@ def _inputs(section: Section, given: _Given) -> _Inputs:
         near = _near_tissue(tissue, float(terms.ignore_atlas_beyond_um), section)
         fixed_mask = _times(fixed_mask, near)
         moving_mask = _times(moving_mask, _on_native(near, initial, native))
+    if tissue is not None and terms.lost_atlas_falloff_um is not None:
+        weight = _falloff(tissue, native, initial, terms, section)
+        moving_mask = _times(moving_mask, _on_native(weight, initial, native))
     landmarks = None if terms.landmarks is None else _landmarks(terms.landmarks, section, native)
     return _Inputs(fixed, moving, initial, fixed_mask, moving_mask, metric, weights, landmarks)
 

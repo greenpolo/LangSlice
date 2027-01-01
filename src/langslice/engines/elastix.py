@@ -20,6 +20,7 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.inversion import invert_px
 from langslice.core.geometry.registration import (
     FIT,
+    MASK_THRESHOLD,
     FixedGrid,
     Landmarks,
     Metric,
@@ -198,7 +199,9 @@ def _registered(itk: Itk, job: _Job) -> tuple[Any, Any]:
     moving = _images(itk, grid, [grid.moving[..., c] for c in channels], np.float32)
     method = itk.registration.New(fixed[0], moving[0])
     masks = [
-        None if mask is None else _images(itk, grid, [mask.astype(np.uint8)], np.uint8)[0]
+        None
+        if mask is None
+        else _images(itk, grid, [(mask >= MASK_THRESHOLD).astype(np.uint8)], np.uint8)[0]
         for mask in (grid.fixed_mask, grid.moving_mask)
     ]
     for k in range(job.pairs):
