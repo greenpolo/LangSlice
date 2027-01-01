@@ -27,6 +27,7 @@ from langslice.job.registration import AffineFit, FieldFit, Move
 
 if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
+    from langslice.core.stack.stack import Stack
     from langslice.job.registration import Registration
     from langslice.job.section import Reach, Section
 
@@ -46,6 +47,30 @@ def _captioned(picture: Picture, text: str, sections: Sequence[object] = ()) -> 
         mode=picture.mode or ("script" if named else None),
         caption=f"{text}: {picture.caption}" if picture.caption else text,
     )
+
+
+def _applied(
+    state: Stack, store: RecordStore, registration: Registration
+) -> tuple[Stack, RecordStore]:
+    """A copy of *state* with *registration* applied, and the store that holds its deformation."""
+    state = copy.deepcopy(state)
+    held = next(record for record in state.slices if record.id == registration.id)
+    if isinstance(registration, FieldFit):
+        warp = registration.warp
+        store = RecordStore(store.folder_of)
+        store.put(warp.key, warp.record)
+        held.deformation = DeformationRef(
+            key=warp.key, linear_key=warp.linear_key, steps=(warp.step,)
+        )
+        return state, store
+    if isinstance(registration, AffineFit):
+        held.transform = registration.transform
+    if registration.position_mm is not None:
+        held.position_mm = float(registration.position_mm)
+    if registration.angles is not None:
+        held.angles = registration.angles
+    held.deformation = None
+    return state, store
 
 
 def overlay_picture(
@@ -79,24 +104,7 @@ def overlay_picture(
     if registration is not None:
         if registration.id != record.id:
             raise RefusedError(f"the registration is {registration.id}'s, not {record.id}'s")
-        state = copy.deepcopy(state)
-        held = state.by_id(record.id)
-        assert held is not None
-        if isinstance(registration, FieldFit):
-            warp = registration.warp
-            store = RecordStore(store.folder_of)
-            store.put(warp.key, warp.record)
-            held.deformation = DeformationRef(
-                key=warp.key, linear_key=warp.linear_key, steps=(warp.step,)
-            )
-        else:
-            if isinstance(registration, AffineFit):
-                held.transform = registration.transform
-            if registration.position_mm is not None:
-                held.position_mm = float(registration.position_mm)
-            if registration.angles is not None:
-                held.angles = registration.angles
-            held.deformation = None
+        state, store = _applied(state, store, registration)
     picture = looks.look(reach.run.workspace, state, request, store=store).unsaved()
     if not what:
         return picture
@@ -234,7 +242,8 @@ class Pictures:
         one = isinstance(pictures, (Picture, Image.Image, np.ndarray))
         given = [as_picture(item) for item in ([pictures] if one else pictures)]
         ready: list[Picture] = []
-        for picture in given:
+        for item in given:
+            picture = item
             if picture.number is None and caption:
                 picture = _captioned(picture, caption, sections)
             elif picture.number is None and sections:

@@ -56,6 +56,7 @@ from langslice.runtime.machine import GIB, free_memory_gib, io_threads
 
 if TYPE_CHECKING:
     from langslice.core.pictures.requests import PictureRequest
+    from langslice.core.sections.images import SectionLook
     from langslice.core.stack.record_store import RecordStore
 
 RENDERER = "look"
@@ -171,44 +172,53 @@ def _recipe(
     return Recipe(renderer=RENDERER, args=args, shown=(shown[0], shown[1]), **extra)
 
 
-def _section_picture(ws: Workspace, state: Stack, request: SectionRequest) -> tuple[Picture, float]:
-    """The section picture and its micrometres per pixel."""
-    record = _record(state, request.section)
-    names, image = shown_images(ws, record, request.images)
-    seen = section_look(ws, record, request.images)
+def _section_rendered(
+    ws: Workspace, record: SectionRecord, seen: SectionLook, request: SectionRequest
+) -> tuple[Rendered, str, tuple[int, int]]:
+    """The section drawn for *request*, the words on its enlarged pixels, and the size of the
+    whole picture its zoom is a window of."""
     edge, window = request.edge, request.zoom
     whole = render_slice(ws, record, long_edge=edge, look=seen)
     base = whole.size
+    if not window:
+        return Rendered(whole, section_frame(record, base)), "", base
     picture: Rendered | None = None
     enlarged = ""
-    if window:
-        try:
-            picture, scale = framed_window(ws, record, seen, window, edge)
-            enlarged = FROM_FILE + (f" (file pixels enlarged x{scale:.1f})" if scale > 1.05 else "")
-        except IMAGE_FAILURES:
-            logger.warning(
-                "zoom of %s: the image file could not be read; drawn from its working copy",
-                record.id,
-                exc_info=True,
-            )
-    if picture is None and not window:
-        picture = Rendered(whole, section_frame(record, base))
-    elif picture is None:
+    try:
+        picture, scale = framed_window(ws, record, seen, window, edge)
+        enlarged = FROM_FILE + (f" (file pixels enlarged x{scale:.1f})" if scale > 1.05 else "")
+    except IMAGE_FAILURES:
+        logger.warning(
+            "zoom of %s: the image file could not be read; drawn from its working copy",
+            record.id,
+            exc_info=True,
+        )
+    if picture is None:
         x0, y0, x1, y1 = cut = zoom_fractions(_zoom_pixels(window, base), base)
         larger_edge = math.ceil(edge / min(1.0, max(abs(x1 - x0), abs(y1 - y0), 1e-3)))
         larger = render_slice(ws, record, long_edge=larger_edge, look=seen)
         frame = section_frame(record, larger.size)
         box = zoom_box(cut, larger.size)
         picture = Rendered(larger, frame).cropped(larger.crop(box), box)
-    working = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
-    working_um, source = calibrate(state, ws, record, working)
-    um = framed_um_per_px(ws, record, working_um, long_edge=edge)
-    if window and not enlarged and max(picture.size) < edge:
+    if not enlarged and max(picture.size) < edge:
         factor = min(edge / max(picture.size), ATLAS_UPSAMPLE)
         if factor > 1.05:
             size = (round(picture.image.width * factor), round(picture.image.height * factor))
             picture = picture.cropped(picture.image.resize(size, Image.Resampling.LANCZOS))
             enlarged = f" (source pixels enlarged x{factor:.1f})"
+    return picture, enlarged, base
+
+
+def _section_picture(ws: Workspace, state: Stack, request: SectionRequest) -> tuple[Picture, float]:
+    """The section picture and its micrometres per pixel."""
+    record = _record(state, request.section)
+    names, image = shown_images(ws, record, request.images)
+    seen = section_look(ws, record, request.images)
+    picture, enlarged, base = _section_rendered(ws, record, seen, request)
+    edge, window = request.edge, request.zoom
+    working = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
+    working_um, source = calibrate(state, ws, record, working)
+    um = framed_um_per_px(ws, record, working_um, long_edge=edge)
     if window:
         um *= _zoom_extent(window, base) / max(picture.size)
     short, full = _image_words(ws, record, names, image)
@@ -335,6 +345,28 @@ def region_window(
     return whole.model_copy(update={"zoom": window}), layers.frame.size
 
 
+def _atlas_drawn(
+    ws: Workspace, state: Stack, request: AtlasRequest, angles: Angles
+) -> tuple[Rendered, float, tuple[int, int]]:
+    """The atlas drawn for *request* at *angles*, its micrometres per pixel, and the size of the
+    whole picture its zoom is a window of."""
+    edge, window = request.edge, request.zoom
+    voxel = atlas_um_per_px(ws.atlas)
+    whole = framed_atlas(ws, state, request, angles)
+    native = atlas_section(ws, state, request.position_mm, frame=True, angles=angles)
+    base, base_um = whole.size, voxel * max(native.size) / max(whole.size)
+    if window:
+        um = max(base_um * _zoom_extent(window, base) / edge, voxel / ATLAS_UPSAMPLE)
+        at_um = (base[0] * base_um / um, base[1] * base_um / um)
+        zoom_px = _zoom_pixels(window, at_um)
+        return framed_atlas(ws, state, request, angles, zoom_px=zoom_px, um_per_px=um), um, base
+    wanted = max(base_um * max(whole.size) / edge, voxel / ATLAS_UPSAMPLE)
+    if request.long_edge is not None and wanted < voxel * 0.99:
+        picture = framed_atlas(ws, state, request, angles, um_per_px=wanted)
+        return picture, wanted, picture.size
+    return whole, base_um, base
+
+
 def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> tuple[Picture, float]:
     """The atlas picture and its micrometres per pixel."""
     section = None if request.section is None else _record(state, request.section)
@@ -343,23 +375,8 @@ def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> tuple[
         angles = section.angles
     elif request.cutting_angles is not None:
         angles = request.cutting_angles
-    position_mm, edge, window = request.position_mm, request.edge, request.zoom
-    voxel = atlas_um_per_px(ws.atlas)
-    whole = framed_atlas(ws, state, request, angles)
-    native = atlas_section(ws, state, position_mm, frame=True, angles=angles)
-    base, base_um = whole.size, voxel * max(native.size) / max(whole.size)
-    if window:
-        um = max(base_um * _zoom_extent(window, base) / edge, voxel / ATLAS_UPSAMPLE)
-        at_um = (base[0] * base_um / um, base[1] * base_um / um)
-        zoom_px = _zoom_pixels(window, at_um)
-        picture = framed_atlas(ws, state, request, angles, zoom_px=zoom_px, um_per_px=um)
-    else:
-        picture, um = whole, base_um
-        wanted = max(base_um * max(whole.size) / edge, voxel / ATLAS_UPSAMPLE)
-        if request.long_edge is not None and wanted < voxel * 0.99:
-            um = wanted
-            picture = framed_atlas(ws, state, request, angles, um_per_px=um)
-            base = picture.size
+    picture, um, base = _atlas_drawn(ws, state, request, angles)
+    window = request.zoom
     median = section is None and request.cutting_angles is None and state.drawn_at_median(angles)
     label = _zoom_tag(window, base, picture.size) + atlas_caption(
         ws, state, request, angles, median=median
@@ -373,8 +390,9 @@ def _atlas_picture(ws: Workspace, state: Stack, request: AtlasRequest) -> tuple[
     else:
         plane = f"{angles_label(angles)} (the stack's cutting angles)"
     layers_words = " + ".join(atlas_channels(ws, request.atlas_layers)) or "none"
-    text = f"atlas at {position_mm:.2f} mm{plane}; {um:.1f} um/px; layers {layers_words}" + (
-        f"; borders {picture.border_word}" if picture.border_word else ""
+    text = (
+        f"atlas at {request.position_mm:.2f} mm{plane}; {um:.1f} um/px; layers {layers_words}"
+        + (f"; borders {picture.border_word}" if picture.border_word else "")
     )
     frame, drawn = picture.frame, picture.image
     if section is not None:

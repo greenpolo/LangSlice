@@ -60,7 +60,9 @@ def test_work_inside_a_turn_takes_nothing_more(four_cores: Path) -> None:
             assert pool.call(os.getpid) != os.getpid()
             assert pool.call(slots.held) == {"cpu"}
     assert not slots.held()
-    found = executor.parallel_map(lambda item: (item, slots.held()), range(6), cost=executor.Cost(2))
+    found = executor.parallel_map(
+        lambda item: (item, slots.held()), range(6), cost=executor.Cost(2)
+    )
     assert found == [(item, frozenset({"cpu"})) for item in range(6)]
     assert executor.run(slots.held, cost=executor.Cost(cpu=1)) == {"cpu"}
     assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == frozenset()

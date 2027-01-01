@@ -62,7 +62,7 @@ def running_script() -> Path | None:
         return None
     if getattr(sys.modules.get("__main__"), "__spec__", None) is not None:
         return None
-    path = Path(os.path.abspath(named))
+    path = Path(named).absolute()
     return path if path.is_file() else None
 
 

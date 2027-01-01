@@ -513,7 +513,9 @@ def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str])
     cost = sections_cost(max(_section_bytes(source) for _record, source in sources))
     ontology = ontology_of(stack.workspace.atlas)
     levels = detail_levels(ontology)
-    borders = executor.parallel_map(lambda plan: _borders(plan, layers, ontology, levels), plans, cost=cost)
+    borders = executor.parallel_map(
+        lambda plan: _borders(plan, layers, ontology, levels), plans, cost=cost
+    )
     channels = _channels(plans, mode)
     entries: list[dict[str, Any]] = []
     drawn: set[int] = set()
