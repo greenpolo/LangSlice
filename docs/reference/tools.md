@@ -306,7 +306,8 @@ damaged exactly when it has marked regions. A note supplied in the job's
 Returns a picture of the marked regions shaded on the section beside the same
 regions on the atlas, and `shown_as`: for each mark on one hemisphere of the
 animal, the half of the section's picture it lies on now (`{"CTX:left":
-"shown_right"}`; the animal's left is often the picture's right). The caption
+"shown_right"}`; the animal's left is often the picture's right). A mark that
+already names a half of the picture (`":shown_left"`) has no entry. The caption
 says the same.
 
 

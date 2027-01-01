@@ -362,9 +362,9 @@ class JobHandle:
           section: Filename.
           regions: Acronyms, names or ids, descendants included. "X:left"/"X:right" is the
             animal's hemisphere, often drawn on the picture's other side (the reply's shown_as
-            names the half each lies on); "X:shown_left"/"X:shown_right"/"X:shown_top"/
-            "X:shown_bottom" is that half as the section's picture shows it. Replaces the
-            marks; empty clears them.
+            names the half each such mark lies on); "X:shown_left"/"X:shown_right"/
+            "X:shown_top"/"X:shown_bottom" is that half as the section's picture shows it, so
+            shown_as has no entry for it. Replaces the marks; empty clears them.
           note: Damage note (a person's note stays first).
           resolution: Long edge px (0: default).
 

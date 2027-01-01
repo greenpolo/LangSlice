@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 class DamageRegions:
     """What :func:`mark_damage` did to one section; ``shown_as`` the half of the section's
     picture each mark on one of the animal's hemispheres lies on now (``"CTX:left"`` to
-    ``"shown_right"``)."""
+    ``"shown_right"``); a mark that names a half of the picture has no entry."""
 
     id: str
     regions: list[str] = field(default_factory=list)
