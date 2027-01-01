@@ -77,3 +77,25 @@ def test_a_call_is_estimated_from_a_trial_kept_for_later_and_warned_of_past_the_
         assert "(from an earlier trial)" in capsys.readouterr().err
         assert not engines.register(sections[0], Plain()).failed
         assert "(from " not in capsys.readouterr().err
+
+
+def test_a_trial_serves_only_calls_whose_fits_run_where_its_did(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A trial on the CPU is not the estimate of the same settings on a GPU, nor the reverse."""
+    from langslice.engines import registration
+
+    monkeypatch.setenv(estimates.SWITCH_VARIABLE, "on")
+    rules = dataclasses.replace(estimates.RULES, least_difference_s=0.1)
+    monkeypatch.setattr(estimates, "RULES", rules)
+    method = Timed(iterations=(300, 150))
+    with slab_job(positions=POSITIONS) as job:
+        section = job.sections[0]
+        for on_gpu, said in (
+            (False, "(from a trial)"),
+            (True, "(from a trial)"),
+            (False, "(from an earlier trial)"),
+        ):
+            monkeypatch.setattr(registration, "fits_on_gpu", lambda *_, gpu=on_gpu: gpu)
+            engines.register(section, method)
+            assert said in capsys.readouterr().err

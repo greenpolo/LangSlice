@@ -50,6 +50,8 @@ def test_points_that_cannot_be_read_or_interpolated_are_refused() -> None:
             ((point, np.concatenate([point, point])), "one point per landmark"),
             ((point * math.nan, point), "finite"),
             ((np.concatenate([point, point]), np.concatenate([point, point + 1])), "interpolated"),
+            ((point, point + 1e5), "target_xy .* lies off the native atlas plane"),
+            ((point - 1e5, point), "source_xy .* lies off the native atlas plane"),
         ):
             with refused(words):
                 section.landmark_warp(*given)

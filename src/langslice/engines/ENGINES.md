@@ -148,7 +148,7 @@ helps the local fits (Elastix, FireANTs) more than SPOmiAlign.
 Before every `register` call, LangSlice says on standard error what the call will cost on this
 computer: the time of a fit and of the call, and the RAM and GPU memory a fit adds, from a short
 trial of the method on the first section, kept for later calls of the same settings at a similar
-image size and length. A method with no iterations to cut is not estimated. It warns of a call
+image size and length whose fits run on the same kind of device (a GPU or the CPU). A method with no iterations to cut is not estimated. It warns of a call
 estimated at more than an hour, or a fit that needs more RAM than is free, on the same line, and
 runs it; `LANGSLICE_ESTIMATES=off` stops the estimate. The table below is one machine's
 measurements.

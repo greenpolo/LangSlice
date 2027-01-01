@@ -11,7 +11,7 @@ import numpy as np
 
 import langslice
 from langslice.job.masks import damage_margin_um
-from tests.slab_job import POSITIONS, place_affine, slab_job
+from tests.slab_job import POSITIONS, TRUE_PLACEMENT, place_affine, slab_job
 
 SECTION = "s0.png"
 
@@ -104,3 +104,19 @@ def test_tissue_is_widened_and_split_into_pieces_keeping_every_pixel() -> None:
         split = langslice.pieces(section, tissue=tissue, min_area_mm2=least, split_um=4 * um)
         together = np.sum([piece.astype(int) for piece in split], axis=0)
         assert len(split) == 2 and together.max() == 1 and np.array_equal(together > 0, tissue > 0)
+
+
+def test_a_picture_half_marks_the_half_the_picture_shows_on_a_section_turned_upside_down() -> None:
+    """On a section placed turned 180 degrees the animal's left is drawn on the other half, and
+    a fit leaves out the half the damage picture shades: the one ``shown_as`` names."""
+    with slab_job(positions=POSITIONS) as job:
+        section = job.section(SECTION)
+        width, height = section.fixed_size
+        upside_down = np.array([[-1.0, 0.0, width - 1.0], [0.0, -1.0, height - 1.0], [0, 0, 1]])
+        assert job.write([section.transform_from(TRUE_PLACEMENT @ upside_down)]).ok
+        upright = job.mark_damage(SECTION, ["CTX:left"], note="lost")
+        by_hemisphere = langslice.damage_mask(job.section(SECTION))
+        half = upright.shown_as["CTX:left"]
+        job.mark_damage(SECTION, [f"CTX:{half}"], note="lost")
+        assert by_hemisphere.any()
+        assert np.array_equal(langslice.damage_mask(job.section(SECTION)), by_hemisphere)

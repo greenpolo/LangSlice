@@ -800,7 +800,8 @@ class Section:
         moves between interpolated by SciPy's ``RBFInterpolator`` (*kernel*, *smoothing*,
         *epsilon*). A look picture's ``frame.to_native`` gives its pixels in these coordinates.
         The map replaces the deformation, unfolded when *unfold*. ``RefusedError`` for shapes
-        that are not ``(N, 2)`` finite numbers or landmarks the kernel cannot interpolate."""
+        that are not ``(N, 2)`` finite numbers, a source or target off the plane, or landmarks
+        the kernel cannot interpolate."""
         from scipy.interpolate import RBFInterpolator
 
         source, target, hold = starmap(
@@ -811,6 +812,15 @@ class Section:
                 f"source_xy and target_xy are one point per landmark; got {len(source)} and "
                 f"{len(target)}"
             )
+        rows, cols = (int(n) for n in self.plane.grid_shape)
+        for points, name in ((source, "source_xy"), (target, "target_xy")):
+            off = (points < -0.5).any(axis=1) | (points > [cols - 0.5, rows - 0.5]).any(axis=1)
+            if off.any():
+                raise RefusedError(
+                    f"{name} {points[off][0].round(1).tolist()} lies off the native atlas plane "
+                    f"({cols} x {rows} px): landmarks are native atlas pixels [x, y], as "
+                    "native_xy and a look picture's frame.to_native give them"
+                )
         mapped = self.native_xy(warp=warp)
         try:
             moves = RBFInterpolator(
