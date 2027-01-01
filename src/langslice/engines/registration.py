@@ -6,6 +6,8 @@ from __future__ import annotations
 import contextvars
 import dataclasses
 import itertools
+import math
+import numbers
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -252,6 +254,35 @@ class FitTerms:
     atlas_mask: np.ndarray | None = None
     landmarks: npt.ArrayLike | None = None
 
+    def __post_init__(self) -> None:
+        _amount("edge_pull", self.edge_pull)
+        _amount("edge_sigma_um", self.edge_sigma_um)
+        if self.ignore_atlas_beyond_um is not None:
+            _amount("ignore_atlas_beyond_um", self.ignore_atlas_beyond_um)
+        if self.lost_atlas_falloff_um is not None:
+            _amount("lost_atlas_falloff_um", self.lost_atlas_falloff_um, above_zero=True)
+
+
+def _amount(name: str, value: object, *, above_zero: bool = False) -> None:
+    """Refuse a :class:`FitTerms` number that is not finite, is negative, or is 0 where
+    *above_zero*."""
+    number = float(value) if isinstance(value, numbers.Real) else math.nan
+    if not math.isfinite(number) or number < 0 or (above_zero and number == 0):
+        bound = "more than 0" if above_zero else "0 or more"
+        raise RefusedError(f"{name} is a finite number, {bound}; got {value!r}")
+
+
+def _fit_terms(terms: object) -> FitTerms:
+    """*terms* as ``register`` takes them (None: no term); refused when not a FitTerms."""
+    if terms is None:
+        return FitTerms()
+    if not isinstance(terms, FitTerms):
+        raise RefusedError(
+            f"terms is a langslice.FitTerms(...), not a {type(terms).__name__}: "
+            "langslice.FitTerms(tissue_mask=..., edge_pull=3.0)"
+        )
+    return terms
+
 
 def _tissue(terms: FitTerms, section: Section) -> np.ndarray | None:
     """The tissue mask, bool on the fixed image grid; refused where a term needs one."""
@@ -274,8 +305,15 @@ def _tissue(terms: FitTerms, section: Section) -> np.ndarray | None:
         grid = _fixed_grid(section)
         points = grid.index_to_physical(grid.index_grid())
         held = terms.tissue_mask.values_at(points, order=0, fill=0.0)
-        return np.asarray(held, np.float32) >= 0.5
-    return mask_weights(terms.tissue_mask, section) >= 0.5
+        tissue = np.asarray(held, np.float32) >= 0.5
+    else:
+        tissue = mask_weights(terms.tissue_mask, section) >= 0.5
+    if needs and not tissue.any():
+        raise RefusedError(
+            f"{section.id}: tissue_mask holds no tissue (no pixel at 0.5 or more); the edge "
+            "pull, cutoff and falloff are measured from the tissue"
+        )
+    return tissue
 
 
 def _fixed_grid(section: Section) -> Image:
@@ -335,8 +373,6 @@ def _falloff(
     and the section no tissue, a Gaussian of the distance to the tissue (sigma
     *lost_atlas_falloff_um*); 1 elsewhere."""
     falloff_um = float(terms.lost_atlas_falloff_um or 0.0)
-    if falloff_um <= 0:
-        raise RefusedError(f"lost_atlas_falloff_um is more than 0; got {falloff_um}")
     grid = _fixed_grid(section)
     brain = resampled(
         native.with_array(_brain(native, terms).astype(np.uint8)), initial, grid, order=0
@@ -353,13 +389,12 @@ def _blurred(mask: np.ndarray, sigma_px: float) -> np.ndarray:
     values = np.ascontiguousarray(mask, dtype=np.float32)
     if sigma_px < 0.5:
         return values
-    return np.asarray(cv2.GaussianBlur(values, (0, 0), sigma_px), dtype=np.float32)
+    widest_px = float(max(values.shape[:2]))
+    return np.asarray(cv2.GaussianBlur(values, (0, 0), min(sigma_px, widest_px)), dtype=np.float32)
 
 
 def _near_tissue(tissue: np.ndarray, beyond_um: float, section: Section) -> Image:
     """The fixed image grid within *beyond_um* of the tissue, 0..1 as an ``Image``."""
-    if beyond_um < 0:
-        raise RefusedError(f"ignore_atlas_beyond_um is 0 or more; got {beyond_um}")
     near = grown(tissue, beyond_um / (section.spacing_mm * 1000.0)) >= 0.5
     return _fixed_grid(section).with_array(near.astype(np.float32))
 
@@ -514,7 +549,7 @@ def register(
         metric,
         None if weights is None else tuple(weights),
         damage,
-        FitTerms() if terms is None else terms,
+        _fit_terms(terms),
     )
 
     def fitted(section: Section, using: RegistrationMethod) -> Registration:
@@ -571,6 +606,7 @@ def register(
             pixels=pixels,
             fits=len(held),
             at_once=at_once,
+            on_gpu=fits_on_gpu(),
         )
     if found is not None:
         tell(found.said())

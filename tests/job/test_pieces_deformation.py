@@ -98,6 +98,8 @@ def test_a_piece_carried_by_its_own_map_keeps_it_bad_moves_are_refused_and_none_
             ([(whole, np.full((2, 3), np.nan))], "finite"),
             ([(whole, np.array([[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]))], "mirrors"),
             ([(np.zeros_like(whole), moved)], "no pixels"),
+            ([(np.zeros_like(whole), bent), (right, moved)], "no pixels"),
+            ([(left, bent), (right, section.transform_from(moved))], r"\.matrix or \.map"),
         ):
             with refused(match=why):
                 section.pieces_deformation(moves)

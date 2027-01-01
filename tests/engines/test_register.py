@@ -242,3 +242,42 @@ def test_lost_atlas_falloff_weighs_the_atlas_without_tissue_by_its_distance() ->
         assert np.allclose(weight[1:-1, 1 : width // 3 - 1], 1.0)
         assert 0.6 < weight[row, near_col] < 1.0
         assert weight[row, far_col] < 0.01
+
+
+def test_fit_terms_refuse_numbers_that_are_no_amount_and_a_tissue_mask_without_tissue() -> None:
+    """A FitTerms number that is negative or not finite is refused where it is made, terms that
+    are not a FitTerms before any fit, an edge term on an empty tissue mask for its section; an
+    outline blur or cutoff wider than the section runs as the widest it can be."""
+    for made in (
+        lambda: langslice.FitTerms(edge_pull=-1.0),
+        lambda: langslice.FitTerms(edge_pull=float("nan")),
+        lambda: langslice.FitTerms(edge_sigma_um=-50.0),
+        lambda: langslice.FitTerms(ignore_atlas_beyond_um=float("nan")),
+        lambda: langslice.FitTerms(lost_atlas_falloff_um=0.0),
+        lambda: langslice.FitTerms(lost_atlas_falloff_um=float("inf")),
+    ):
+        with pytest.raises(RefusedError, match="is a finite number"):
+            made()
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, [FIRST])
+        section = job.section(FIRST)
+        width, height = section.fixed_size
+        not_terms: Any = {"edge_pull": 3.0}
+        with pytest.raises(RefusedError, match="terms is a langslice.FitTerms"):
+            engines.register(section, Still(), terms=not_terms)
+        empty = np.zeros((height, width), bool)
+        for terms in (
+            langslice.FitTerms(tissue_mask=empty, edge_pull=3.0),
+            langslice.FitTerms(tissue_mask=empty, ignore_atlas_beyond_um=200.0),
+            langslice.FitTerms(tissue_mask=empty, lost_atlas_falloff_um=200.0),
+        ):
+            failed = engines.register(section, Still(), terms=terms).failed
+            assert "holds no tissue" in failed[0].refusal.message
+        tissue = empty.copy()
+        tissue[:, : width // 3] = True
+        wide = langslice.FitTerms(
+            tissue_mask=tissue, edge_pull=1.0, edge_sigma_um=1e9, ignore_atlas_beyond_um=1e12
+        )
+        still = Still()
+        assert not engines.register(section, still, terms=wide).failed
+        assert mask_of(still.seen[0]["fixed_mask"]).all()

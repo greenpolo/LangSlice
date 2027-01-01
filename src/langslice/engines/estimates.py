@@ -258,17 +258,22 @@ def estimate(
     pixels: int,
     fits: int,
     at_once: int,
+    on_gpu: bool,
 ) -> FitEstimate | None:
     """The cost of *fits* fits of *method* on fixed images of *pixels*, *at_once* side by side,
     from a kept trial or one run now with ``run(short)`` (a fit of the first section); None for
-    a method with no iterations to cut, or a trial refused."""
+    a method with no iterations to cut, or a trial refused. A trial serves only calls whose fits
+    run where its did (*on_gpu*): a CPU fit of the same settings takes ten times a GPU's."""
     from langslice import __version__
 
     full = sum(_counts(method))
     if not full or pixels <= 0:
         return None
     kind = type(method)
-    text = f"{__version__}|{kind.__module__}.{kind.__qualname__}|{_shortened(method, 0.0)!r}"
+    where = "gpu" if on_gpu else "cpu"
+    text = (
+        f"{__version__}|{where}|{kind.__module__}.{kind.__qualname__}|{_shortened(method, 0.0)!r}"
+    )
     key = hashlib.sha256(text.encode()).hexdigest()[:24]
     near = [
         one
