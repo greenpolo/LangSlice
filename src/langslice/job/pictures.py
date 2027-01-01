@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 from pydantic import ValidationError
 
-from langslice.core.atlas.ontology import OVERLAY_DEPTH, ontology_of
+from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.atlas.planes import ANNOTATION
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures import look as looks
@@ -262,7 +262,7 @@ class Pictures:
 def _at_depth(atlas: BrainAtlas, labels: np.ndarray, depth: int | None) -> np.ndarray:
     """*labels* (atlas ids) each as its ancestor at *depth* (None: the overlay's), or itself
     where it is that coarse already."""
-    tree = ontology_of(atlas)
+    tree = atlas.ontology
     level = OVERLAY_DEPTH if depth is None else int(depth)
     found = np.unique(labels)
     groups = np.zeros(found.shape, dtype=np.int64)

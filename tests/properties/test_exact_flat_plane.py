@@ -195,7 +195,7 @@ def test_a_flat_plane_outside_the_volume_is_refused(
         lambda: AtlasPlanes.at(ATLAS, plane, position).sample(ANNOTATION),
         lambda: template_picture(AtlasPlanes.at(ATLAS, plane, position)),
     ):
-        with pytest.raises(ValueError, match="out of range"):
+        with pytest.raises(ValueError, match="is outside"):
             read()
     edge = (-0.49 if before else count - 1 + 0.49) * resolution_mm(plane)
     assert AtlasPlanes.at(ATLAS, plane, edge).pixel_to_index().shape == (3, 3)

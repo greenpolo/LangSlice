@@ -22,8 +22,13 @@ import cv2
 import numpy as np
 
 from langslice import __version__
-from langslice.core.atlas.detail import RING_UNIT_PX, DetailLevel, detail_levels, region_table
-from langslice.core.atlas.ontology import Ontology, ontology_of
+from langslice.core.atlas.ontology import (
+    RING_UNIT_PX,
+    DetailLevel,
+    Ontology,
+    detail_levels,
+    region_table,
+)
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import turned
 from langslice.core.maps.section_maps import placement_problem, section_frame, section_grid
@@ -530,7 +535,7 @@ def write_viewer(stack: Placed, sections: Sequence[str], compare: Sequence[str])
         stack.workspace, [r for r in stack.state.in_order() if not sections or r.id in sections]
     )
     cost = sections_cost(max(item.memory_bytes for item in shown))
-    ontology = ontology_of(stack.workspace.atlas)
+    ontology = stack.workspace.atlas.ontology
     levels = detail_levels(ontology)
     borders = executor.map(lambda item: _borders(item, layers, ontology, levels), shown, cost=cost)
     channels = _channels(shown, mode)

@@ -17,8 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.atlas.detail import RING_UNIT_PX, at_depth, detail_levels, region_table
-from langslice.core.atlas.ontology import ontology_of
+from langslice.core.atlas.ontology import RING_UNIT_PX, at_depth, detail_levels, region_table
 from langslice.core.pictures.borders import region_contours
 
 if TYPE_CHECKING:
@@ -67,7 +66,7 @@ def overlay_outlines(atlas: BrainAtlas, tiles: SectionTiles) -> dict[str, Any]:
         ]
     )
     to_full[:2] *= enlarged
-    ontology = ontology_of(atlas)
+    ontology = atlas.ontology
     levels = detail_levels(ontology)
     present, inverse = np.unique(plane, return_inverse=True)
     inverse = inverse.reshape(plane.shape)

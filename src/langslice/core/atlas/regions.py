@@ -74,8 +74,8 @@ def plane_sides(
     and, for the halves, a degenerate placement, a plane off the midline or a midline at 45 deg."""
     if planes.plane == UNSIDED_PLANE:
         raise RefusedError(
-            "A sagittal section lies within one hemisphere, so a "
-            "region cannot be limited to one side.",
+            "A sagittal section lies within one hemisphere, so a region cannot be limited to "
+            "one side."
         )
     if min(planes.grid_shape) < 2:
         raise RefusedError("The atlas plane is too small to have sides.")
@@ -165,34 +165,37 @@ class RegionSet:
         """*entries* (acronyms, names or ids, any case, each optionally with a side) resolved;
         :class:`RefusedError` for an unknown side or structure, listing the closest."""
         tree = atlas.ontology
-        words = (*tree.name.items(), *tree.acronym.items())
-        named = {text.lower(): sid for sid, text in words}
+        named = {text.lower(): sid for sid, text in (*tree.name.items(), *tree.acronym.items())}
         items: Iterable[str | int] = (entries,) if isinstance(entries, (str, int)) else entries
         try:
-            parsed = [(str(entry).strip(), *split_side(entry)) for entry in items]
+            parsed = [(str(entry).strip(), split_side(entry)) for entry in items]
         except ValueError as exc:
             raise RefusedError(str(exc)) from exc
-        roots = [named.get(name.lower()) for _entry, name, _side in parsed]
-        roots = [
-            int(n) if n.isdigit() and int(n) in tree else r
-            for (_, n, _), r in zip(parsed, roots, strict=True)
+        found: list[tuple[str, str, Side | None, int | None]] = [
+            (
+                entry,
+                name,
+                side,
+                int(name) if name.isdigit() and int(name) in tree else named.get(name.lower()),
+            )
+            for entry, (name, side) in parsed
         ]
-        unknown = list(
-            dict.fromkeys(n for (_, n, _), r in zip(parsed, roots, strict=True) if r is None)
-        )
+        unknown = list(dict.fromkeys(name for _, name, _, root in found if root is None))
         if unknown:
             close = {
                 name: [f"{tree.acronym[i]} ({tree.name[i]})" for i in tree.suggest(name)]
                 for name in unknown
             }
-            suggestions = {name: found for name, found in close.items() if found}
-            hints = "; ".join(f"{name}: {', '.join(found)}" for name, found in suggestions.items())
+            suggestions = {name: listed for name, listed in close.items() if listed}
+            hints = "; ".join(
+                f"{name}: {', '.join(listed)}" for name, listed in suggestions.items()
+            )
             message = "Unknown atlas structures: " + ", ".join(unknown)
             message += f". Closest structures: {hints}" if hints else ""
             raise RefusedError(message, unknown=unknown, suggestions=suggestions)
         made = (
             Region(entry, name, side, root, tree.with_descendants([root]))
-            for (entry, name, side), root in zip(parsed, roots, strict=True)
+            for entry, name, side, root in found
             if root is not None
         )
         return cls(atlas, tuple(made))
@@ -258,9 +261,3 @@ class RegionSet:
     ) -> PlaneSides | None:
         """The sides of one plane these entries need (:func:`sides_for`)."""
         return sides_for(self.names, planes, native_to_display)
-
-
-def structure_acronyms(atlas: BrainAtlas, ids: Iterable[int]) -> dict[int, str]:
-    """Acronym per id (the id itself when the atlas has no record)."""
-    named = atlas.ontology.acronym
-    return {int(i): named.get(int(i), str(int(i))) for i in ids}

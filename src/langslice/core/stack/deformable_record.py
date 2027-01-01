@@ -13,7 +13,6 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 
 from langslice.core.atlas.atlas import brain_scale
 from langslice.core.atlas.planes import ANNOTATION, SlicePlane
-from langslice.core.atlas.regions import structure_acronyms
 from langslice.core.geometry.bands import in_bands, joined
 from langslice.core.geometry.inversion import invert_px
 from langslice.core.geometry.placement import Placement
@@ -117,7 +116,8 @@ def region_flags(
     seen = in_bands(lambda rows: np.union1d(warped[rows], placed[rows]), shape)
     ids = np.unique(np.concatenate(seen))
     ids = ids[ids != 0]
-    acronyms = structure_acronyms(atlas, ids)
+    named = atlas.ontology.acronym
+    acronyms = {int(i): named.get(int(i), str(int(i))) for i in ids}
     index_warped = joined(lambda rows: np.searchsorted(ids, warped[rows]), shape)
     valid = warped != 0
     count = np.bincount(index_warped[valid], minlength=len(ids))

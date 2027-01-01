@@ -96,7 +96,7 @@ def test_a_flat_plane_on_the_grid_is_its_voxel_plane_as_pictures_lay_it(plane: P
     assert np.allclose(np.diff(coords[across], axis=0), 0.0)
     for row, col in ((0, 0), (rows - 1, cols - 1)):
         assert np.allclose(planes.pixel_to_index() @ [col, row, 1.0], coords[:, row, col])
-    with pytest.raises(ValueError, match="out of range"):
+    with pytest.raises(ValueError, match="is outside"):
         AtlasPlanes.at(held, plane, -1.0).sample("template")
     with pytest.raises(ValueError, match="finite"):
         AtlasPlanes.at(held, plane, float("nan"))

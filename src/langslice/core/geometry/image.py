@@ -15,11 +15,20 @@ Order = Literal[0, 1]
 
 
 def map_coordinates(
-    values: np.ndarray, coordinates: Sequence[np.ndarray], *, order: Order, mode: str
+    values: np.ndarray,
+    coordinates: np.ndarray | Sequence[np.ndarray],
+    *,
+    order: int,
+    mode: str,
+    output: type[np.float32] | None = None,
+    prefilter: bool = True,
 ) -> np.ndarray:
-    """SciPy's ``map_coordinates`` of *values* at *coordinates* (one array per axis), typed."""
+    """SciPy's ``map_coordinates`` of *values* at *coordinates* (one array per axis), typed;
+    *output* None keeps the values' type, *prefilter* False reads spline coefficients given."""
     sample: Callable[..., np.ndarray] = importlib.import_module("scipy.ndimage").map_coordinates
-    return np.asarray(sample(values, coordinates, order=order, mode=mode))
+    return np.asarray(
+        sample(values, coordinates, order=order, mode=mode, output=output, prefilter=prefilter)
+    )
 
 
 @dataclass(frozen=True, eq=False)

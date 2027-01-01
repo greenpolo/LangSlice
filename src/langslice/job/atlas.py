@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from langslice.core.atlas.atlas import BrainAtlas, atlas_images, atlas_volume, resolve_image
+from langslice.core.atlas.atlas import BrainAtlas
 from langslice.core.atlas.ontology import Ontology
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.refusal import RefusedError
 from langslice.core.space import Plane
-from langslice.job.section import Reach
+from langslice.job.section import Reach, Section
 
 if TYPE_CHECKING:
     import torch
@@ -66,7 +66,7 @@ class Atlas:
     def images(self) -> tuple[str, ...]:
         """The atlas's images (``template``, its references, ``nissl``: its Nissl image, else its
         template), as :meth:`volume` and a plane's ``sample`` take them."""
-        return atlas_images(self._atlas)
+        return self._atlas.images
 
     def planes(
         self,
@@ -74,7 +74,7 @@ class Atlas:
         *,
         pitch_deg: Values = 0.0,
         yaw_deg: Values = 0.0,
-        sections: Sequence[object] | None = None,
+        sections: Sequence[Section | str] | None = None,
     ) -> AtlasPlanes:
         """Planes cut as the sections are (:class:`~langslice.core.atlas.planes.AtlasPlanes`,
         see ``help``): at *position_mm* along the slicing axis and the cutting angles, numbers
@@ -82,21 +82,19 @@ class Atlas:
         ``job.atlas.planes(8.2, pitch_deg=-11).sample("annotation", xy=section.native_xy(M))``.
         ``RefusedError`` for values that are not finite, or both or neither of *position_mm* and
         *sections*."""
-        atlas, plane = self._atlas, self._run.state.plane
-        if (position_mm is None) == (sections is None):
-            raise RefusedError("give position_mm (with the angles) or sections")
-        try:
-            if position_mm is not None:
-                return AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg)
-            assert sections is not None
-            records = [self._reach.record(getattr(section, "id", section)) for section in sections]
-            return AtlasPlanes.at(
-                atlas,
-                plane,
+        if sections is None and position_mm is not None:
+            placed = (position_mm, pitch_deg, yaw_deg)
+        elif sections is not None and position_mm is None:
+            records = [self._reach.record(s.id if isinstance(s, Section) else s) for s in sections]
+            placed = (
                 [record.position_mm for record in records],
                 [record.pitch_deg for record in records],
                 [record.yaw_deg for record in records],
             )
+        else:
+            raise RefusedError("give position_mm (with the angles) or sections")
+        try:
+            return AtlasPlanes.at(self._atlas, self.slicing, *placed)
         except (TypeError, ValueError) as exc:
             raise RefusedError(str(exc)) from exc
 
@@ -119,7 +117,7 @@ class Atlas:
         if kind == ANNOTATION:
             return self._atlas.annotation
         try:
-            return atlas_volume(self._atlas, kind)
+            return self._atlas.image(kind)
         except ValueError as exc:
             raise RefusedError(str(exc)) from exc
 
@@ -128,22 +126,14 @@ class Atlas:
         ``Image`` on the plane's native pixels placed in atlas micrometres, the moving image of a
         registration. *image* is one of :attr:`images`, ``annotation`` (exact ids) or a volume on
         the atlas grid (read bilinearly; integers by nearest voxel)."""
-        atlas = self._atlas
+        whole = not isinstance(image, str) and np.asarray(image).dtype.kind in "biu"
         try:
-            planes = plane.on(atlas, self._run.state.plane)
-            if isinstance(image, str):
-                kind = image if image == ANNOTATION else resolve_image(atlas, image)
-                values = planes.sample(kind, order=0 if kind == ANNOTATION else 1)
-            else:
-                volume = np.asarray(image)
-                whole = np.issubdtype(volume.dtype, np.integer) or volume.dtype == np.bool_
-                values = planes.sample(volume, order=0 if whole else 1)
+            planes = plane.on(self._atlas, self.slicing)
+            values = planes.sample(image, order=0 if whole else 1)
         except (TypeError, ValueError) as exc:
             raise RefusedError(str(exc)) from exc
         to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
-        return Image(
-            np.asarray(values).reshape(planes.grid_shape), homogeneous(to_um[:, :2], to_um[:, 2])
-        )
+        return Image(values.reshape(planes.grid_shape), homogeneous(to_um[:, :2], to_um[:, 2]))
 
     @property
     def tree(self) -> Ontology:
@@ -170,8 +160,10 @@ class Atlas:
 
         from langslice.core.atlas.sampler import AtlasSampler
 
-        for name in images:
-            if name not in self.images:
-                raise RefusedError(f"images are among {', '.join(self.images)}; got {name!r}")
+        try:
+            for name in images:
+                self._atlas.image_name(name)
+        except ValueError as exc:
+            raise RefusedError(str(exc)) from exc
         chosen = device or ("cuda" if torch.cuda.is_available() else "cpu")
         return AtlasSampler(self._atlas, images, torch.device(chosen))

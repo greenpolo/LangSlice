@@ -11,7 +11,6 @@ import numpy as np
 from pydantic import TypeAdapter, ValidationError
 from scipy.ndimage import distance_transform_edt
 
-from langslice.core.atlas.ontology import structure_table
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
 from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.linear_placement import digest
@@ -325,7 +324,7 @@ def set_landmarks(
         cut = _cut(workspace, plane)
         annotation = cut.sample(ANNOTATION)
         _refuse_outside(cut, annotation, [(f"pairs[{i}]", a) for i, (a, _) in enumerate(placed)])
-        structures = structure_table(workspace.atlas)
+        structures = workspace.atlas.structures
         for index, (atlas, _tissue) in enumerate(placed):
             label = _label_at(annotation, atlas.xy)
             entry = structures.get(label)

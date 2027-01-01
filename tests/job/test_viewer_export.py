@@ -18,7 +18,6 @@ import numpy as np
 import tifffile
 from PIL import Image
 
-from langslice.core.atlas.ontology import ontology_of
 from langslice.core.sections.native import windowed
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, jobs_on, slab_job, write_sections
@@ -150,7 +149,7 @@ def test_the_zip_holds_each_section_s_own_pixels_and_borders_in_display_pixels()
         depths = [level["depth"] for level in run["levels"][:-1]]
         assert depths == sorted(set(depths))
         assert [layer["key"] for layer in run["layers"]] == ["final"]
-        ontology = ontology_of(AllenSlab())
+        ontology = AllenSlab().ontology
         regions = {int(sid): entry for sid, entry in run["regions"].items()}
         for sid in regions:
             assert all(up in regions for up in ontology.ancestors(sid))

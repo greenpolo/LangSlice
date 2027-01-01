@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from langslice.core.atlas.details import descriptions
+from langslice.core.atlas.atlas import descriptions
 from langslice.core.space import PLANES
 from langslice.gui import labels
 from langslice.job import project as projects

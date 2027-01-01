@@ -9,7 +9,6 @@ from typing import Literal, get_args
 import cv2
 import numpy as np
 
-from langslice.core.atlas.atlas import resolve_image
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.geometry.image import Image
 from langslice.core.plain import plain_numbers
@@ -265,7 +264,7 @@ def spomialign(
     name = type(atlas_image).__name__
     if isinstance(atlas_image, str):
         try:
-            name = resolve_image(able[0].reach.run.workspace.atlas, atlas_image)
+            name = able[0].reach.run.workspace.atlas.image_name(atlas_image)
         except ValueError as exc:
             raise RefusedError(str(exc)) from exc
 

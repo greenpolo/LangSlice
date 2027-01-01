@@ -14,7 +14,6 @@ import numpy as np
 import tifffile
 
 import langslice
-from langslice.core.atlas.ontology import structure_table
 from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.geometry.bands import in_bands
 from langslice.core.geometry.transforms import AffineTransform
@@ -226,7 +225,7 @@ def _labels(
     if ids.size:
         dense = (np.searchsorted(ids, labels) + 1).astype(np.uint16)
         dense[labels == 0] = 0
-    structures = structure_table(atlas)
+    structures = atlas.structures
     table: list[tuple[int, int, str, str, int, int, int]] = []
     for index, uid in enumerate(int(v) for v in ids):
         entry = structures.get(uid)
@@ -312,7 +311,7 @@ def _cells_file(
     unread: list[Skipped] = []
     rows: list[list[object]] = []
     read = False
-    table = structure_table(stack.workspace.atlas)
+    table = stack.workspace.atlas.structures
     to_native = frame.to_native(warp, with_inverse=False) @ AffineTransform(frame.grid().affine)
     for channel in stack.workspace.settings.cell_channels:
         try:

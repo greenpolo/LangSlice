@@ -18,8 +18,7 @@ import cv2
 import numpy as np
 
 import langslice
-from langslice.core.atlas.detail import SIDE_NAMES
-from langslice.core.atlas.ontology import ontology_of
+from langslice.core.atlas.ontology import SIDE_NAMES
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.jsonable import Json, JsonObject
 from langslice.core.maps.section_maps import section_frame
@@ -274,7 +273,7 @@ def write_section(placed: Placed, record: SectionRecord, path: Path) -> int:
     }
     _write_group(path, attributes, image_levels)
     _write_group(path / "labels", {"labels": [REGIONS_LABEL]}, [])
-    ontology = ontology_of(placed.workspace.atlas)
+    ontology = placed.workspace.atlas.ontology
     colors: list[JsonObject] = []
     properties: list[JsonObject] = []
     pairs = zip(numbered.ids.tolist(), numbered.left.tolist(), strict=True)
@@ -318,7 +317,7 @@ def write_napari(stack: Placed, sections: Sequence[str]) -> Written:
     many at once as fit in memory; refused when none is placed."""
     records, skipped = placed_records(stack, sections)
     folder = stack.out / "napari"
-    ontology_of(stack.workspace.atlas)
+    _ = stack.workspace.atlas.ontology
 
     def write(record: SectionRecord) -> tuple[Path, int]:
         path = folder / f"{stack.job.layout.section_name(record.id)}.ome.zarr"
