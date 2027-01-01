@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 import cv2
 import numpy as np
@@ -273,16 +273,30 @@ def _amount(name: str, value: object, *, above_zero: bool = False) -> None:
         raise RefusedError(f"{name} is a finite number, {bound}; got {value!r}")
 
 
-def _fit_terms(terms: object) -> FitTerms:
-    """*terms* as ``register`` takes them (None: no term); refused when not a FitTerms."""
-    if terms is None:
-        return FitTerms()
-    if not isinstance(terms, FitTerms):
+def _fit_terms(terms: object, held: Sequence[Section]) -> dict[str, FitTerms]:
+    """Each section's :class:`FitTerms` by id: *terms* (None: no term) for every section, or a
+    list of them (an entry None: no term) one per section in order; refused otherwise."""
+    shown = "langslice.FitTerms(tissue_mask=..., edge_pull=3.0)"
+    if terms is None or isinstance(terms, FitTerms):
+        shared = FitTerms() if terms is None else terms
+        return {section.id: shared for section in held}
+    if not isinstance(terms, list | tuple):
         raise RefusedError(
-            f"terms is a langslice.FitTerms(...), not a {type(terms).__name__}: "
-            "langslice.FitTerms(tissue_mask=..., edge_pull=3.0)"
+            f"terms is a {shown}, or a list of them, one per section; not a {type(terms).__name__}"
         )
-    return terms
+    entries = list(cast("list[object] | tuple[object, ...]", terms))
+    if len(entries) != len(held):
+        raise RefusedError(
+            f"terms is one FitTerms per section: {len(held)} sections, {len(entries)} terms"
+        )
+    each: dict[str, FitTerms] = {}
+    for section, entry in zip(held, entries, strict=True):
+        if entry is not None and not isinstance(entry, FitTerms):
+            raise RefusedError(
+                f"terms for {section.id} is a {shown} or None, not a {type(entry).__name__}"
+            )
+        each[section.id] = FitTerms() if entry is None else entry
+    return each
 
 
 def _tissue(terms: FitTerms, section: Section) -> np.ndarray | None:
@@ -462,7 +476,7 @@ class _Given:
     metric: Metric | Sequence[Metric] | None
     weights: tuple[float, ...] | None
     damage: bool
-    terms: FitTerms
+    terms: dict[str, FitTerms]
 
 
 @dataclass(frozen=True)
@@ -480,8 +494,8 @@ class _Inputs:
 
 
 def _inputs(section: Section, given: _Given) -> _Inputs:
-    """*section*'s inputs: images, start and masks, with *given*'s :class:`FitTerms` added."""
-    terms = given.terms
+    """*section*'s inputs: images, start and masks, with its :class:`FitTerms` added."""
+    terms = given.terms[section.id]
     fixed = fixed_image_from(given.fixed, section)
     moving = moving_image_from(given.moving, section, section.slice_plane)
     initial = _initial(given.initial_transform, section)
@@ -529,14 +543,16 @@ def register(
     metric: Metric | Sequence[Metric] | None = None,
     weights: Sequence[float] | None = None,
     damage: bool = True,
-    terms: FitTerms | None = None,
+    terms: FitTerms | Sequence[FitTerms | None] | None = None,
 ) -> Registrations:
     """Register each section (one or a list) at its own plane with *method* (any object with
-    ``register(fixed, moving, ...)``), as registrations not written; every argument holds for
-    every section, and marked damage stays out of the moving side unless ``damage=False``.
-    *terms* adds an edge pull, a cutoff for atlas far from the tissue and landmarks
-    (:class:`FitTerms`). A section whose inputs, fit or result fail is in ``.failed`` saying
-    why; the call says its estimated cost first. The arguments are in ``ENGINES.md``.
+    ``register(fixed, moving, ...)``), as registrations not written; every argument but *terms*
+    holds for every section, and marked damage stays out of the moving side unless
+    ``damage=False``. *terms* adds an edge pull, a cutoff for atlas far from the tissue and
+    landmarks (:class:`FitTerms`): one for every section, or a list of them, one per section in
+    order, so sections with tissue masks of their own still fit together in one call. A
+    section whose inputs, fit or result fail is in ``.failed`` saying why; the call says its
+    estimated cost first. The arguments are in ``ENGINES.md``.
     """
     at_once = _check_method(method)
     held = sections_of(sections)
@@ -550,7 +566,7 @@ def register(
         metric,
         None if weights is None else tuple(weights),
         damage,
-        _fit_terms(terms),
+        _fit_terms(terms, held),
     )
 
     def fitted(section: Section, using: RegistrationMethod) -> Registration:

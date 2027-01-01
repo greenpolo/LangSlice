@@ -9,8 +9,9 @@ compare across papers.
 ## The calls
 
 Each call fits every section given (a `Section` or a list of them) and returns registrations not
-written; every argument holds for every section, and a setting of one section's own is a call of
-its own. A failed section is in `.failed` with its refusal, which says why.
+written; every argument but `register`'s *terms* holds for every section, and a setting of one
+section's own is a call of its own. A failed section is in `.failed` with its refusal, which says
+why.
 
 `langslice.engines.register(sections, method, ...)`:
 - *method*: any object with `register(fixed, moving, ...)`, a solver of your own included; its
@@ -35,7 +36,9 @@ its own. A failed section is in `.failed` with its refusal, which says why.
   moving mask is *moving_mask* (every pixel without one) times 0 there. False compares the marked
   regions too.
 - *metric*, *weights*: as the method takes them, one entry per channel for a sequence.
-- *terms*: `langslice.FitTerms(...)`, the same in every method; none is on by default, and
+- *terms*: `langslice.FitTerms(...)`, the same in every method, for every section; or a list
+  of them (None for no term), one per section in order, so sections with tissue masks of their
+  own fit together in one call, as fast as one call without terms. None is on by default, and
   LangSlice makes no mask for them:
   - *tissue_mask*: the tissue, a bool array on the fixed image grid that you made. Both terms
     below need it.
