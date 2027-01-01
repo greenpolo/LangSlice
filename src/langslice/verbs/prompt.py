@@ -85,10 +85,10 @@ BEFORE_FITTING = (
     "clears the section's deformation."
 )
 READ_BY_EYE = (
-    "- Read depths by eye. A search scores how much a section looks like the atlas image, so it "
-    "places only sections imaged like that image: against Allen's two-photon template, 86 to "
-    "97% of two-photon sections scored best within 300 um of their true depth, but 9 to 79% of "
-    "curator-placed stained sections (DAB, DAPI) did, a whole search shifted the stack by up to "
+    "- Read depths by eye. How much a section looks like the atlas image places only sections "
+    "imaged like that image: against Allen's two-photon template, 86 to 97% of two-photon "
+    "sections scored best within 300 um of their true depth, but 9 to 79% of curator-placed "
+    "stained sections (DAB, DAPI) did, a search over the whole axis shifted the stack by up to "
     "0.3 mm, and reading by eye placed them as well (December 2026 tests). Pin key sections "
     "where structures appear, vanish or change shape, along the whole stack (the middle as well "
     "as the ends), and place the rest by section number: an evenly cut series falls near one "
@@ -99,10 +99,10 @@ READ_BY_EYE = (
 ANGLES_BY_EYE = (
     "- Read the cutting angles from the anatomy too: a tilted section meets different depths in "
     "different parts (top against bottom for pitch, left against right for yaw). On stained "
-    "sections a 3-degree tilt moved a search's score an eighth as much as on two-photon "
-    "sections, and some scored the tilt above the true angles (December 2026 tests): keep no "
-    "searched angle the pictures do not show. With one hemisphere in view, yaw trades against "
-    "depth."
+    "sections a 3-degree tilt moved an image-similarity score an eighth as much as on "
+    "two-photon sections, and some scored the tilt above the true angles (December 2026 "
+    "tests): keep no angle a score chose that the pictures do not show. With one hemisphere in "
+    "view, yaw trades against depth."
 )
 TURNED = (
     "- Find a turned or mirrored section beside a neighbour already right: comparing with "
