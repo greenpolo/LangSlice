@@ -85,13 +85,14 @@ BEFORE_FITTING = (
     "clears the section's deformation."
 )
 READ_BY_EYE = (
-    "- Place the sections by eye: you will place them better by reading their anatomy than any "
-    "search for depths or cutting angles, which wastes hours and on stained tissue often picks "
-    "the wrong depth and angles. Pin key sections where structures appear, vanish or change "
-    "shape, along the whole stack (the middle as well as the ends), and place the rest by "
-    "section number: an evenly cut series falls near one line, a step about twice its "
-    "neighbours' marks a missing section, and a section whose anatomy disagrees with the line "
-    "is a key section itself. The ends and the hardest sections are where a line goes wrong."
+    "- Place the sections by eye. A search for depths or cutting angles wastes your time: on "
+    "stained tissue the best-matching depth and angles are often wrong, you will place sections "
+    "better by reading their anatomy, and a search can take hours. Pin key sections where "
+    "structures appear, vanish or change shape, along the whole stack (the middle as well as "
+    "the ends), and place the rest by section number: an evenly cut series falls near one line, "
+    "a step about twice its neighbours' marks a missing section, and a section whose anatomy "
+    "disagrees with the line is a key section itself. The ends and the hardest sections are "
+    "where a line goes wrong."
 )
 ANGLES_BY_EYE = (
     "- Read the cutting angles from the anatomy too: a tilted section meets different depths in "
