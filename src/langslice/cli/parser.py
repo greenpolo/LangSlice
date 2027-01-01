@@ -84,7 +84,7 @@ def run_gui(args: argparse.Namespace) -> None:
             projects.append(folder)
             continue
         if not (folder / JOB_FILE).exists() and (folder / JOB_DIRNAME / JOB_FILE).exists():
-            folder = folder / JOB_DIRNAME
+            folder /= JOB_DIRNAME
         folders.append(folder)
     tab = cast("str | None", args.tab)
     serve(folders, projects=projects, port=args.port, window=not args.no_window, tab=tab)

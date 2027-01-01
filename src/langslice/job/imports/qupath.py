@@ -12,7 +12,7 @@ from urllib.parse import unquote, urlparse
 
 from pydantic import JsonValue, ValidationError
 
-from langslice.job.imports.readers import JSON_OBJECT
+from langslice.job.imports.readers import JSON_LIST, JSON_OBJECT
 
 QUPATH_PROJECT_FILE = "project.qpproj"
 MICROMETRE = "\u00b5m"
@@ -124,11 +124,9 @@ def read_qupath_project(path: str | os.PathLike[str]) -> QuPathProject:
         raise ValueError(f"{path} is not a QuPath project (no {QUPATH_PROJECT_FILE})")
     try:
         held = JSON_OBJECT.validate_json(found.read_bytes())
+        entries = JSON_LIST.validate_python(held.get("images", []))
     except (OSError, ValidationError) as exc:
         raise ValueError(f"{found} cannot be read as a QuPath project: {exc}") from exc
-    entries = held.get("images", [])
-    if not isinstance(entries, list):
-        raise ValueError(f"{found} is not a QuPath project")
     images: list[QuPathImage] = []
     skipped: list[dict[str, str]] = []
     for entry in entries:

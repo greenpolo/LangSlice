@@ -23,6 +23,7 @@ from langslice.job.project import Project
 
 if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
+    from langslice.verbs.handle import JobHandle
 
 HELP = "One command on a LangSlice project, JSON on stdout (for a coding agent)"
 COMMANDS = {
@@ -188,35 +189,36 @@ class Prepared:
     failed: dict[str, str]
 
     def to_json(self) -> dict[str, JsonValue]:
-        return {"brains": self.brains, "failed": {name: why for name, why in self.failed.items()}}
+        return {"brains": self.brains, "failed": dict(self.failed)}
 
 
-def prepare(folder: Path, project: Project, *, atlas_loader: AtlasLoader = None) -> Prepared:
-    """Make or continue each brain's job folder; each brain made and the failures.
-
-    A brain whose job was made from other settings is remade when its job holds no
-    registration yet; with one, the refusal stands."""
+def _opened(
+    folder: Path, project: Project, name: str, atlas_loader: AtlasLoader
+) -> tuple[JobHandle, bool]:
+    """Brain *name*'s job made or continued, and whether it was remade: a job made from other
+    settings is remade when it holds no registration yet; with one, the refusal stands."""
     from langslice.job.host_inputs import InputsChanged
     from langslice.verbs.handle import create
 
+    spec = projects.brain_spec(folder, project, name)
+    registration = project.brains[name].registration
+    try:
+        return create(spec, registration=registration, atlas_loader=atlas_loader, door="cli"), False
+    except InputsChanged:
+        if not projects.nothing_registered(folder, name):
+            raise
+    fresh = spec.with_changes(resume=False)
+    return create(fresh, registration=registration, atlas_loader=atlas_loader, door="cli"), True
+
+
+def prepare(folder: Path, project: Project, *, atlas_loader: AtlasLoader = None) -> Prepared:
+    """Make or continue each brain's job folder (:func:`_opened`); each brain made and the
+    failures."""
     made: dict[str, JsonValue] = {}
     failed: dict[str, str] = {}
-    for name, brain in project.brains.items():
-        spec = projects.brain_spec(folder, project, name)
-        remade = False
+    for name in project.brains:
         try:
-            try:
-                opened = create(
-                    spec, registration=brain.registration, atlas_loader=atlas_loader, door="cli"
-                )
-            except InputsChanged:
-                if not projects.nothing_registered(folder, name):
-                    raise
-                fresh = spec.with_changes(resume=False)
-                opened = create(
-                    fresh, registration=brain.registration, atlas_loader=atlas_loader, door="cli"
-                )
-                remade = True
+            opened, remade = _opened(folder, project, name, atlas_loader)
         except (OSError, ValueError) as exc:
             failed[name] = str(exc)
             continue

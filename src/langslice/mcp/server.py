@@ -109,8 +109,7 @@ class StatusArguments(BaseModel):
 
 
 class LookArguments(StatusArguments):
-    """``look``'s arguments: :meth:`JobHandle.look`'s, and ``brain``; one left at its default
-    is not passed on."""
+    """``look``'s arguments: :meth:`JobHandle.look`'s, and ``brain``."""
 
     mode: LookMode
     sections: Names = []

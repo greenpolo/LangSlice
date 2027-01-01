@@ -96,7 +96,7 @@ class LookReply(Reply):
 
 
 @dataclass(frozen=True, kw_only=True)
-class StatusReply:
+class StatusReply(Reply):
     """``status``'s answer: a row per section in stack order, the cutting angles (or ``"per
     section"``), the sections after each interval break and the raw channels."""
 
@@ -291,16 +291,18 @@ class JobHandle:
         with self._call("look", self._every() if every else names, logged) as call:
             edge, note = self._edge(resolution)
             fields: dict[str, object] = {
-                key: value
-                for key, value in options.items()
-                if key != "cutting_angles"
+                key: value for key, value in options.items() if key != "cutting_angles"
             }
-            if (angles := options.get("cutting_angles")) is not None:
+            if angles := options.get("cutting_angles"):
                 pitch, yaw = self.job.state.view_angles
-                fields["cutting_angles"] = (
-                    float(angles.get("pitch_deg", pitch)),
-                    float(angles.get("yaw_deg", yaw)),
-                )
+                try:
+                    pitch = float(angles.get("pitch_deg", pitch))
+                    yaw = float(angles.get("yaw_deg", yaw))
+                except (TypeError, ValueError):
+                    raise RefusedError(
+                        "cutting_angles takes numbers pitch_deg and yaw_deg."
+                    ) from None
+                fields["cutting_angles"] = (pitch, yaw)
             requests = look_requests(self.job, mode, names, {**fields, "long_edge": edge})
             zoom = [float(value) for value in options.get("zoom", ())]
             region = options.get("region", "").strip()

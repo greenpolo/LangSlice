@@ -18,6 +18,7 @@ from langslice.job.exports.quint import base_name, section_number
 
 COPY_NUMBER = re.compile(r"_s\d+$")
 JSON_OBJECT: TypeAdapter[dict[str, JsonValue]] = TypeAdapter(dict[str, JsonValue])
+JSON_LIST: TypeAdapter[list[JsonValue]] = TypeAdapter(list[JsonValue])
 
 
 class AmbiguousMatchError(ValueError):
@@ -89,11 +90,9 @@ def read_registration(path: str | os.PathLike[str]) -> RegistrationFile:
     text = str(path)
     try:
         held = JSON_OBJECT.validate_json(Path(text).read_bytes().removeprefix(b"\xef\xbb\xbf"))
+        rows = JSON_LIST.validate_python(held.get("slices"))
     except ValidationError as exc:
         raise ValueError(f"{text}: not a QUINT (QuickNII/VisuAlign/DeepSlice) JSON") from exc
-    rows = held.get("slices")
-    if not isinstance(rows, list):
-        raise ValueError(f"{text}: not a QUINT (QuickNII/VisuAlign/DeepSlice) JSON")
     entries = [_entry(row) for row in rows if isinstance(row, dict)]
     target, aligner = held.get("target"), held.get("aligner")
     return RegistrationFile(

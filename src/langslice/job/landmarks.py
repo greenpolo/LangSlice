@@ -70,7 +70,7 @@ def _inside(xy: np.ndarray, limits: np.ndarray, lands: str, unit: str, role: Rol
     """Refuse *xy* outside ``[0, limits)``, the sentence starting with *lands*."""
     if np.isfinite(xy).all() and np.all(xy >= 0) and np.all(xy < limits):
         return
-    broken = []
+    broken: list[str] = []
     for name, value, limit in zip("xy", xy.tolist(), limits.tolist(), strict=True):
         if not np.isfinite(value):
             broken.append(f"{name} is not finite")
@@ -84,8 +84,12 @@ def _inside(xy: np.ndarray, limits: np.ndarray, lands: str, unit: str, role: Rol
     )
 
 
-def _plane_words(plane: Mapping[str, JsonValue]) -> str:
-    return f"{plane.get('position_mm')} mm, angles {plane.get('angles') or [0, 0]}"
+def _plane_words(plane: object) -> str:
+    try:
+        held = PairPlane.model_validate(plane)
+    except ValidationError:
+        return "no recorded plane"
+    return f"{held.position_mm} mm, angles {list(held.angles)}"
 
 
 def _cut(workspace: Workspace, plane: PairPlane) -> AtlasPlanes:
@@ -118,9 +122,10 @@ def _panel(job: Job, record: SectionRecord, point: PicturePoint, role: Role, her
             f"(a caption, gutter or past its edge); image content is {boxes}.",
             picture=seq,
         )
-    drawn = ({} if recipe is None else recipe.registration_context).get("plane") or {}
+    context: Mapping[str, JsonValue] = {} if recipe is None else recipe.registration_context
+    drawn = context.get("plane")
     now = PairPlane.of(job.state, record).to_json()
-    if role == "atlas" and drawn != now and isinstance(drawn, dict):
+    if role == "atlas" and drawn != now:
         raise RefusedError(
             f"{here}: picture {seq} was drawn at the atlas plane {_plane_words(drawn)}, but "
             f"{record.id} is now at {_plane_words(now)}; place the point on a new look of it.",
@@ -265,7 +270,13 @@ def set_landmarks(
         )
     record = named_section(job.state, section)
     if not (pairs or delete):
-        return LandmarksEdited(record.id, False, (), {}, record.pairs)
+        return LandmarksEdited(
+            section=record.id,
+            written=False,
+            changed=(),
+            atlas_endpoint_regions={},
+            pairs=record.pairs,
+        )
     placed: list[tuple[Placed[PicturePoint | AtlasPoint], Placed[PicturePoint | FilePoint]]] = []
     for index, given in enumerate(pairs):
         if set(given) != {"atlas", "section"}:
@@ -302,7 +313,13 @@ def set_landmarks(
     )
     current = Landmarks(next_id=len(made) + 1, pairs=made) if made else None
     written = job.set_section(record.id, landmarks=current)
-    return LandmarksEdited(record.id, written, tuple(p.id for p in made), regions, made)
+    return LandmarksEdited(
+        section=record.id,
+        written=written,
+        changed=tuple(p.id for p in made),
+        atlas_endpoint_regions=regions,
+        pairs=made,
+    )
 
 
 @dataclass(frozen=True)
@@ -439,7 +456,13 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
     held = record.deformation
     applied = None if held is None else held.landmark
     if held is not None and applied is not None and applied.revision == revision:
-        return LandmarksApplied(record.id, False, names, held.summary, applied.folds)
+        return LandmarksApplied(
+            section=record.id,
+            written=False,
+            built_from=names,
+            summary=held.summary,
+            folds=applied.folds,
+        )
     if record.transform is None:
         raise RefusedError(workspace.settings.missing_transform)
     below = _below(job, record)
@@ -447,9 +470,8 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         result, mesh, size = _warp(job, workspace, record, below)
     except (ValueError, OSError) as exc:
         raise RefusedError(str(exc)) from exc
-    folded = tuple(
-        tuple(names[i - 4] for i in sorted(tri) if i >= 4) for tri in mesh.folded_triangles()
-    )
+    triangles: list[list[int]] = mesh.folded_triangles().tolist()
+    folded = tuple(tuple(names[i - 4] for i in sorted(tri) if i >= 4) for tri in triangles)
     folds = None
     if folded:
         yy, xx = np.indices((size[1], size[0]), dtype=float)

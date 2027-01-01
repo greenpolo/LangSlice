@@ -622,22 +622,11 @@ class ProjectSettings(Strict):
     settings: dict[ProjectSetting, JsonValue]
 
 
-ProjectEdit = Annotated[
-    AddImages
-    | MoveImages
-    | Unsort
-    | Order
-    | Rename
-    | Merge
-    | Remove
-    | Assign
-    | Unassign
-    | AgentSettings
-    | RemoveAgent
-    | BrainFacts
-    | ProjectSettings,
-    Field(discriminator="op"),
-]
+ImageEdit = AddImages | MoveImages | Unsort | Order | Rename | Merge | Remove
+"""An edit of the brains' images."""
+AgentEdit = Assign | Unassign | AgentSettings | RemoveAgent | BrainFacts | ProjectSettings
+"""An edit of the agents, a brain's facts or the project's settings."""
+ProjectEdit = Annotated[ImageEdit | AgentEdit, Field(discriminator="op")]
 """One edit of a project, as the window sends it and ``langslice project`` makes it."""
 EDITS: TypeAdapter[ProjectEdit] = TypeAdapter(ProjectEdit)
 
@@ -692,6 +681,12 @@ def _agent(project: Project, agent: str, model: str | None, effort: str | None) 
 
 def applied(project: Project, edit: ProjectEdit) -> Project:
     """*project* with *edit* applied; ``ValueError`` for an edit that does not apply."""
+    if isinstance(edit, ImageEdit):
+        return _images_edited(project, edit)
+    return _agents_edited(project, edit)
+
+
+def _images_edited(project: Project, edit: ImageEdit) -> Project:
     match edit:
         case AddImages():
             return _added(project, edit)
@@ -727,6 +722,10 @@ def applied(project: Project, edit: ProjectEdit) -> Project:
             return move_images(project, images, into) if images else project
         case Remove(images=images):
             return _with(project, _out(project, images), _without(project.unsorted, images))
+
+
+def _agents_edited(project: Project, edit: AgentEdit) -> Project:
+    match edit:
         case Assign(brain=brain, agent=agent, model=model, effort=effort):
             return _agent(assign(project, _brain(project, brain), agent), agent, model, effort)
         case Unassign(brain=brain):

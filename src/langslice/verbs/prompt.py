@@ -114,10 +114,11 @@ DAMAGE = (
     "torn-away cortex) pulls fits and searches: an affine shrinks the atlas onto what is left "
     "and drags the surviving tissue into the gap. `mark_damage` the lost regions before the "
     "first fit: every fit made after marking leaves them out, but marking does not undo a "
-    "pulled fit. A fit of your own takes `langslice.damage_mask(section)`. A coarse mark (a whole region on one side) does as well "
-    "as the lost subregions, small losses (a frayed edge, a nick) move no fit, and marking a "
-    "region that is mostly there makes the fit worse. A moved but intact piece, a tear or a "
-    "hole is no loss: marking it throws away tissue that can still be placed."
+    "pulled fit. A fit of your own takes `langslice.damage_mask(section)`. A coarse mark (a "
+    "whole region on one side) does as well as the lost subregions, small losses (a frayed "
+    "edge, a nick) move no fit, and marking a region that is mostly there makes the fit worse. "
+    "A moved but intact piece, a tear or a hole is no loss: marking it throws away tissue that "
+    "can still be placed."
 )
 LANDMARKS = (
     "- Where a warp leaves one structure beside its outline, or a flap of tissue drooping, "
@@ -231,8 +232,8 @@ SCRIPT_LIBRARY = (
 SCRIPT_OWN_LIBRARY = (
     "- The library in `{library}` was built and extended by agents doing this same task before "
     "you. It is yours to read, use and change where it falls short: your edits apply to your "
-    "next import and fit, and stay with you. The shared GPU queue, the window and how results "
-    "are saved are not part of it."
+    "next import and your next fit, and stay with you. The shared GPU queue, the window and how "
+    "results are saved are not part of it."
 )
 SCRIPT_WRITES = (
     "- `job.section(name)` makes your result for a section as a registration (`placed_at`, "

@@ -131,7 +131,7 @@ def _region_entry(value: object) -> object:
 
 
 def _no_angles(value: object) -> object:
-    return None if isinstance(value, Mapping) and not value else value
+    return None if value == {} else value
 
 
 def _angles_form(value: object) -> str:
