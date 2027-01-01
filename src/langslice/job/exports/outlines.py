@@ -5,16 +5,16 @@ per section, ``exports/fiji/<name>.zip``, for Fiji's ROI Manager."""
 
 from __future__ import annotations
 
+import importlib
 import zipfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 from roifile import ROI_OPTIONS, ROI_TYPE, ImagejRoi
-from scipy import ndimage
 
 from langslice.core.atlas.detail import RING_UNIT_PX, SIDE_NAMES, DetailLevel, at_depth
 from langslice.core.atlas.ontology import Ontology, ontology_of
@@ -46,6 +46,8 @@ Ring = np.ndarray
 Polygon = list[Ring]
 Box = tuple[slice, slice]
 OUTLINE_BYTES_PER_WORKING_PX = 96
+NDIMAGE = importlib.import_module("scipy.ndimage")
+"""scipy's ``ndimage``, whose results its stubs leave unknown."""
 
 
 @dataclass(frozen=True)
@@ -94,8 +96,8 @@ class _Leaves:
         flat = labels.ravel()
         ids = np.unique(flat[np.flatnonzero(np.r_[True, flat[1:] != flat[:-1]])])
         index = np.searchsorted(ids, labels).astype(np.int32)
-        found = cast("list[Box | None]", ndimage.find_objects(index + 1))
-        return cls(ids, index, [box for box in found if box is not None])
+        found = NDIMAGE.find_objects(index + 1)
+        return cls(ids, index, [(box[0], box[1]) for box in found if box is not None])
 
     def mask(self, members: Sequence[int]) -> tuple[Box, np.ndarray]:
         """The pixels of the ids at places *members*, over the box they span."""
@@ -144,13 +146,13 @@ def rings(
     for index, contour in enumerate(contours):
         if cv2.contourArea(contour) < ROI_TRACING.min_area_px:
             continue
-        simple = cv2.approxPolyDP(contour, ROI_TRACING.tolerance_px, True).reshape(-1, 2)
+        simple = cv2.approxPolyDP(contour, ROI_TRACING.tolerance_px, closed=True).reshape(-1, 2)
         if len(simple) < 3:
             continue
         closed = np.concatenate([simple, simple[:1]]).astype(np.float64)
         closed = (closed + np.asarray(origin) + 0.5) * np.asarray(scale)
         found[index] = np.round(closed, ROI_TRACING.decimals)
-    links = cast("list[list[int]]", hierarchy[0].tolist())
+    links: list[list[int]] = hierarchy[0].tolist()
     polygons: list[Polygon] = []
     for index, outer in found.items():
         if links[index][3] != -1:
@@ -216,10 +218,9 @@ def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> S
     hemispheres: dict[Hemisphere, list[Polygon]] = {}
     inside = labels > 0
     if inside.any():
-        nearest = ndimage.distance_transform_edt(
+        rows, cols = NDIMAGE.distance_transform_edt(
             ~inside, return_distances=False, return_indices=True
         )
-        rows, cols = cast("np.ndarray", nearest)
         on_left = left[rows, cols]
         hemispheres = {"left": rings(on_left, scale), "right": rings(~on_left, scale)}
     return SectionOutlines(_region_outlines(ontology, labels, None, scale), hemispheres)
@@ -235,9 +236,8 @@ def outline_cost(stack: Placed, records: Sequence[SectionRecord]) -> executor.Co
             sized = working_size(stack.workspace.image_path(record.id))
         except IMAGE_FAILURES:
             continue
-        if sized is not None:
-            (width, height), _factor = sized
-            largest = max(largest, width * height * OUTLINE_BYTES_PER_WORKING_PX)
+        (width, height), _factor = sized
+        largest = max(largest, width * height * OUTLINE_BYTES_PER_WORKING_PX)
     return sections_cost(largest)
 
 
@@ -273,8 +273,7 @@ def _smooth_points(annotation: np.ndarray, uniform: np.ndarray, points: np.ndarr
     """The Gaussian-weighted mode of the 4 x 4 voxels around each native point (0 off the
     plane; a tie goes to the id met first); *uniform* marks the voxels whose window is one id."""
     rows, cols = annotation.shape[:2]
-    base = np.floor(points).astype(np.int64)
-    base_col, base_row = base[:, 0], base[:, 1]
+    base_col, base_row = np.floor(points).astype(np.int64).T
     out = np.zeros(len(points), dtype=np.uint32)
     on_plane = (base_row >= 0) & (base_row < rows) & (base_col >= 0) & (base_col < cols)
     same = np.zeros(len(points), dtype=bool)
@@ -348,7 +347,8 @@ def mask_rings(
     if len(contours) == 0:
         return []
     found: list[list[int]] = []
-    for contour, link in zip(contours, cast("list[list[int]]", hierarchy[0].tolist()), strict=True):
+    links: list[list[int]] = hierarchy[0].tolist()
+    for contour, link in zip(contours, links, strict=True):
         if link[3] == -1:
             continue
         points = contour.reshape(-1, 2).astype(np.int64) - 1
@@ -361,10 +361,12 @@ def mask_rings(
         area8 = abs(int(np.dot(pr, np.roll(pc, -1)) - np.dot(pc, np.roll(pr, -1))))
         if area8 < BORDER_TRACING.min_area_px * 8.0:
             continue
-        grid = np.c_[pc * 0.5 + (offset[1] - 1.0), pr * 0.5 + (offset[0] - 1.0), np.ones(len(pc))]
+        grid = np.column_stack(
+            (pc * 0.5 + (offset[1] - 1.0), pr * 0.5 + (offset[0] - 1.0), np.ones(len(pc)))
+        )
         steps = np.round((grid @ to_display.T)[:, :2] / RING_UNIT_PX).astype(np.int64)
         steps[1:] = np.diff(steps, axis=0)
-        found.append(cast("list[int]", steps.ravel().tolist()))
+        found.append(steps.ravel().tolist())
     return found
 
 

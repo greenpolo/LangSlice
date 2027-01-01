@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import math
 import statistics
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
-from xml.etree import ElementTree
 
 import numpy as np
 import tifffile
@@ -123,7 +123,7 @@ def abba_placement(frame: SectionFrame, rotation_x: float, rotation_y: float) ->
     )
     file_to_world = np.vstack([file_world[:2], [0.0, 0.0, 1.0]])
     return AbbaPlacement(
-        location_mm=float(np.mean(depth)),
+        location_mm=float(depth.mean()),
         affine_mm=file_to_world @ source_to_file,
         file_to_world=file_to_world,
         native_to_world=np.vstack([native_world[:2], [0.0, 0.0, 1.0]]),
@@ -149,17 +149,37 @@ class AbbaSlice:
         return GRAY if self.channels == 1 else CHANNEL_COLORS[channel % len(CHANNEL_COLORS)]
 
 
-def _add(
-    parent: ElementTree.Element, tag: str, text: object = None, **attributes: str
-) -> ElementTree.Element:
+@dataclass
+class _Element:
+    """An XML element, written as ``xml.etree`` writes one indented by two spaces."""
+
+    tag: str
+    attributes: dict[str, str]
+    text: str = ""
+    children: list[_Element] = field(default_factory=list["_Element"])
+
+    def xml(self, depth: int = 0) -> str:
+        """The element and its children, one line each, ending in a newline."""
+        indent = "  " * depth
+        start = self.tag + "".join(
+            f' {key}="{html.escape(v)}"' for key, v in self.attributes.items()
+        )
+        if self.children:
+            inner = "".join(child.xml(depth + 1) for child in self.children)
+            return f"{indent}<{start}>\n{inner}{indent}</{self.tag}>\n"
+        if not self.text:
+            return f"{indent}<{start} />\n"
+        return f"{indent}<{start}>{html.escape(self.text, quote=False)}</{self.tag}>\n"
+
+
+def _add(parent: _Element, tag: str, text: object = None, **attributes: str) -> _Element:
     """Append the element *tag* to *parent*, holding *text* when given."""
-    element = ElementTree.SubElement(parent, tag, attributes)
-    if text is not None:
-        element.text = str(text)
+    element = _Element(tag, attributes, "" if text is None else str(text))
+    parent.children.append(element)
     return element
 
 
-def _fields(parent: ElementTree.Element, tag: str, **fields: object) -> ElementTree.Element:
+def _fields(parent: _Element, tag: str, **fields: object) -> _Element:
     """Append the element *tag* holding one child element per field, in order."""
     element = _add(parent, tag)
     for name, value in fields.items():
@@ -167,7 +187,7 @@ def _fields(parent: ElementTree.Element, tag: str, **fields: object) -> ElementT
     return element
 
 
-def _named(setups: ElementTree.Element, block: str, tag: str, values: list[str]) -> None:
+def _named(setups: _Element, block: str, tag: str, values: list[str]) -> None:
     """Append the attribute block *block*: one *tag* per value, its id and name."""
     attributes = _add(setups, "Attributes", name=block)
     for index, value in enumerate(values):
@@ -176,7 +196,7 @@ def _named(setups: ElementTree.Element, block: str, tag: str, values: list[str])
 
 def dataset_xml(slices: list[AbbaSlice]) -> str:
     """The BigDataViewer dataset that opens every section's channels with Bio-Formats."""
-    root = ElementTree.Element("SpimData", version="0.2")
+    root = _Element("SpimData", {"version": "0.2"})
     _add(root, "BasePath", DATASET_FILE, type="relative")
     sequence = _add(root, "SequenceDescription")
     loader = _add(sequence, "ImageLoader", format="spimreconstruction.openersimageloader")
@@ -200,7 +220,7 @@ def dataset_xml(slices: list[AbbaSlice]) -> str:
     ]
     _add(loader, "openers", json.dumps(openers, separators=(",", ":")))
     setups = _add(sequence, "ViewSetups")
-    registrations = ElementTree.Element("ViewRegistrations")
+    registrations = _Element("ViewRegistrations", {})
     channels = [(i, item, c) for i, item in enumerate(slices) for c in range(item.channels)]
     for setup, (index, item, channel) in enumerate(channels):
         voxel = repr(float(item.placement.voxel_mm))
@@ -250,9 +270,8 @@ def dataset_xml(slices: list[AbbaSlice]) -> str:
     _add(timepoints, "first", 0)
     _add(timepoints, "last", 0)
     _add(sequence, "MissingViews")
-    root.append(registrations)
-    ElementTree.indent(root)
-    return f'<?xml version="1.0" encoding="UTF-8"?>\n{ElementTree.tostring(root, "unicode")}\n'
+    root.children.append(registrations)
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n{root.xml()}'
 
 
 def _register(kind: str, transform: JsonObject, parameters: Json, name: str) -> JsonObject:
@@ -417,7 +436,9 @@ def write_abba(stack: Placed) -> Written:
     message = f"{len(done)} sections"
     if errors:
         typical = statistics.median(error.median for error in errors.values())
-        message += f", {len(errors)} with their warp ({typical:.0f} µm from LangSlice's"
+        message += (
+            f", {len(errors)} with their warp ({typical:.0f} \N{MICRO SIGN}m from LangSlice's"
+        )
         message += " at the median)"
     target = stack.out / f"{Path(stack.workspace.image_folder).name or 'langslice'}.abba"
     target.parent.mkdir(parents=True, exist_ok=True)

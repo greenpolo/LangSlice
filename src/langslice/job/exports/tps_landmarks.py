@@ -4,15 +4,15 @@ grown greedily where the spline errs most until it is within a tolerance of the 
 
 from __future__ import annotations
 
+import importlib
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.spatial import KDTree
 
 from langslice.core.geometry.affine import pixel_center_map
 from langslice.core.geometry.thin_plate import ThinPlateKernel
@@ -314,14 +314,19 @@ def refine(
     while len(current.points_px) < MAX_POINTS and np.max(error) > tolerance_mm:
         count = min(GROWTH.batch, MAX_POINTS - len(current.points_px))
         order = np.argsort(-error, kind="stable")
-        batch = _batch(candidates, order, blocked, current.points_px, step_px, count)
+        batch = _batch(candidates, order, blocked, current.points_px, step_px=step_px, count=count)
         if len(batch) == 0:
             break
         added = exact.pairs(candidates[batch])
         stretch = search.stretch[search.in_region][batch]
         nearby = _near(checked.points_px, added.points_px, GROWTH.near_gaps * min_gap_px)
         grown, kernel_or_none, dropped_px = _grow(
-            current, added, stretch, exact, checked.subset(nearby | watched), min_gap_px
+            current,
+            added,
+            stretch,
+            exact,
+            checked=checked.subset(nearby | watched),
+            gap_px=min_gap_px,
         )
         blocked |= _near(candidates, dropped_px, GROWTH.block_gaps * min_gap_px)
         if kernel_or_none is not None:
@@ -339,12 +344,13 @@ def _grow(
     added: Pairs,
     stretch: FloatArray,
     exact: _WorldMap,
+    *,
     checked: Pairs,
-    min_gap_px: float,
+    gap_px: float,
 ) -> tuple[Pairs, ThinPlateKernel | None, FloatArray]:
     """*current* with the *added* pairs that do not make it fold, its spline (None when every
     one does) and the file points dropped."""
-    span = GROWTH.local_span * min_gap_px
+    span = GROWTH.local_span * gap_px
 
     def local_steps(factor: int) -> FloatArray:
         return np.linspace(-span, span, (GROWTH.local_side - 1) * factor + 1)
@@ -364,7 +370,7 @@ def _grow(
             folds = tested_px[folded_at(kernel, tested_mm)]
         if kernel is not None and len(folds) == 0:
             return trial, kernel, added.points_px[~kept]
-        near = kept & _near(added.points_px, folds, GROWTH.block_gaps * min_gap_px)
+        near = kept & _near(added.points_px, folds, GROWTH.block_gaps * gap_px)
         kept &= ~(near if near.any() else kept)
     return current, None, added.points_px
 
@@ -376,8 +382,8 @@ def _spread(
     of each refinement together (:func:`_refinement`)."""
     factors = _refinement(stretch)
     lattices: list[FloatArray] = [np.empty((0, 2))]
-    for factor in cast("list[int]", np.unique(factors).tolist()):
-        steps = offsets(factor)
+    for factor in np.unique(factors):
+        steps = offsets(int(factor))
         centres = points_px[factors == factor]
         lattices.append((centres[:, None, :] + _lattice(steps, steps)[None]).reshape(-1, 2))
     return np.vstack(lattices)
@@ -397,8 +403,9 @@ def _refinement(stretch: FloatArray) -> NDArray[np.int64]:
 
 
 def _nearest(points_px: FloatArray, centres_px: FloatArray) -> FloatArray:
-    found = cast("tuple[FloatArray, object]", KDTree(centres_px).query(points_px))
-    return np.asarray(found[0], dtype=np.float64)
+    """Each point's distance to its nearest centre (scipy's ``KDTree``, untyped here)."""
+    tree = importlib.import_module("scipy.spatial").KDTree(centres_px)
+    return np.asarray(tree.query(points_px)[0], dtype=np.float64)
 
 
 def _near(candidates_px: FloatArray, centres_px: FloatArray, radius_px: float) -> BoolArray:
@@ -413,6 +420,7 @@ def _batch(
     order: NDArray[np.intp],
     blocked: BoolArray,
     points_px: FloatArray,
+    *,
     step_px: float,
     count: int,
 ) -> NDArray[np.intp]:
@@ -420,7 +428,8 @@ def _batch(
     gap = _nearest(candidates_px, points_px)
     eligible = order[~blocked[order] & (gap[order] > GROWTH.min_gap_steps * step_px)]
     batch: list[int] = []
-    for index in cast("list[int]", eligible.tolist()):
+    for found in eligible:
+        index = int(found)
         if batch:
             apart = _lengths(candidates_px[batch] - candidates_px[index : index + 1])
             if np.min(apart) <= GROWTH.batch_gap_steps * step_px:
@@ -449,9 +458,10 @@ def accuracy(kernel: ThinPlateKernel, probes: Samples) -> ErrorStats:
     step_mm = np.full(len(landed), np.inf)
     for _ in range(NEWTON_STEPS):
         residual = kernel.forward(landed) - source
-        step = cast("FloatArray", np.linalg.solve(kernel.jacobian(landed), residual[..., None]))
-        landed -= step[..., 0]
-        step_mm = _lengths(step[..., 0])
+        solved = np.linalg.solve(kernel.jacobian(landed), residual[..., None])
+        step = solved[..., 0].astype(np.float64)
+        landed -= step
+        step_mm = _lengths(step)
         if np.max(step_mm) < NEWTON_STOP_MM:
             break
     converged = (_lengths(kernel.forward(landed) - source) < 1e-6) & np.isfinite(step_mm)

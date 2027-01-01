@@ -6,12 +6,11 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -119,7 +118,7 @@ def atlas_um_to_quicknii_points(points_um: npt.ArrayLike, atlas: AtlasFacts) -> 
     atlas, shift, bg_space, quicknii_space = _spaces(atlas)
     resolution = np.asarray(atlas.resolution_um, dtype=np.float64)
     edges = (np.asarray(points_um, dtype=np.float64).reshape(-1, 3) - shift) / resolution
-    edges = edges + VOXEL_EDGE_TO_CENTRE
+    edges += VOXEL_EDGE_TO_CENTRE
     return np.asarray(bg_space.map_points_to(quicknii_space, edges), dtype=np.float64)
 
 
@@ -152,7 +151,7 @@ def perpendicular_anchoring(anchoring: Sequence[float]) -> list[float]:
     values = np.asarray(anchoring, dtype=np.float64)
     origin, u, v = values[:3], values[3:6], values[6:]
     u1 = float(np.linalg.norm(u))
-    if u1 == 0.0:
+    if u1 <= 0.0:
         raise ValueError("the anchoring's u is zero")
     e1 = u / u1
     v1 = float(v @ e1)
@@ -167,7 +166,7 @@ def perpendicular_anchoring(anchoring: Sequence[float]) -> list[float]:
     new_u = float(r1 @ u) * r1
     new_v = float(r2 @ v) * r2
     new_origin = origin + (u + v - new_u - new_v) / 2.0
-    numbers = cast("list[float]", np.concatenate([new_origin, new_u, new_v]).tolist())
+    numbers: list[float] = np.concatenate([new_origin, new_u, new_v]).tolist()
     return [round(value, 6) for value in numbers]
 
 
@@ -206,7 +205,7 @@ def base_name(filename: str) -> str:
 
 def section_number(filename: str) -> int | None:
     """The one ``_sNNN`` section number in *filename*'s base name, else None."""
-    found = SECTION_NUMBER.findall(os.path.splitext(base_name(filename))[0])
+    found = SECTION_NUMBER.findall(Path(base_name(filename)).stem)
     return int(found[0]) if len(found) == 1 else None
 
 
@@ -348,4 +347,4 @@ def residual_markers(frame: SectionFrame, warp: DeformableRecord) -> list[list[f
     markers = np.column_stack([linear + 0.5, grid_x, grid_y])
     if not np.isfinite(markers).all():
         raise ValueError(f"{frame.section_id}: the residual markers are not finite")
-    return cast("list[list[float]]", markers.tolist())
+    return markers.tolist()
