@@ -318,8 +318,7 @@ class _Converter:
 
         qupath = wanted if isinstance(wanted, QuPathImage) else None
         size_um = None if qupath is None else qupath.pixel_size_um
-        found = slide_format(wanted.source)
-        level = working_level(level_sizes(scene.size)) if found is None or found.windows else 0
+        level = working_level(level_sizes(scene.size)) if reader.windows else 0
         out = self.folder / WORKING_DIR / name if level else self.folder / name
         for stale in (self.folder / name, self.folder / WORKING_DIR / name):
             stale.unlink(missing_ok=True)

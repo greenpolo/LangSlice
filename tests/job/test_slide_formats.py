@@ -1,11 +1,13 @@
 """Slides are converted when images are added: each scene becomes a pyramidal OME-TIFF with its
-pixel size and the original is never touched. A format read a window at a time keeps a working
-copy and reads full resolution from the slide; the others keep a full copy. The readers of the
-other formats are checked on real files by ``tests/real/test_slide_files.py``."""
+pixel size and the original is never touched. A slide whose reader reads a window at a time
+keeps a working copy and reads full resolution from the slide; the others keep a full copy. The
+readers of the other formats are checked on real files by ``tests/real/test_slide_files.py``."""
 
 from __future__ import annotations
 
 import json
+import struct
+import zlib
 from itertools import starmap
 from pathlib import Path
 from xml.etree import ElementTree
@@ -84,6 +86,81 @@ def write_svs(path: Path, height: int, width: int) -> np.ndarray:
     )
     tifffile.imwrite(path, rgb, tile=(64, 64), photometric="rgb", description=description)
     return rgb
+
+
+ND2_MAGIC = 0x0ABECEDA
+ND2_FRAME_NAME_BYTES = 4072
+"""A frame chunk's name field: its pixels start 4096 bytes into the chunk, after a timestamp."""
+Nd2Value = dict[str, "Nd2Value"] | bool | int | float | str
+
+
+def _clx_item(name: str, value: Nd2Value) -> bytes:
+    """One item of ND2's CLX lite metadata: a level of items for a dict, else a value."""
+    head = (name + "\0").encode("utf-16-le")
+    head = bytes([len(name) + 1]) + head
+    match value:
+        case dict():
+            items = list(starmap(_clx_item, value.items()))
+            body = b"".join(items)
+            size = 1 + len(head) + 12 + len(body)
+            counts = struct.pack("<IQ", len(items), size)
+            return bytes([11]) + head + counts + body + bytes(8 * len(items))
+        case bool():
+            return bytes([1]) + head + struct.pack("<B", value)
+        case int():
+            return bytes([3]) + head + struct.pack("<I", value)
+        case float():
+            return bytes([6]) + head + struct.pack("<d", value)
+        case str():
+            return bytes([8]) + head + (value + "\0").encode("utf-16-le")
+
+
+def write_nd2(path: Path, frame: np.ndarray, *, compressed: bool = False) -> None:
+    """A one-frame ND2 of file version 3.0: *frame* ``(rows, cols, channels)`` 16-bit, named
+    DAPI, FITC, ..., at :data:`PIXEL_UM`, stored as it is or zlib-compressed."""
+    height, width, count = frame.shape
+    attributes: Nd2Value = {
+        "uiWidth": width,
+        "uiWidthBytes": width * count * 2,
+        "uiHeight": height,
+        "uiComp": count,
+        "uiBpcInMemory": 16,
+        "uiBpcSignificant": 16,
+        "uiSequenceCount": 1,
+        "eCompression": 0 if compressed else 2,
+    }
+    spectrum: Nd2Value = {"uiCount": 0}
+    probe: Nd2Value = {"m_ExcitationSpectrum": spectrum, "m_EmissionSpectrum": spectrum}
+    names = ["DAPI", "FITC", "TRITC"][:count]
+    planes: Nd2Value = {
+        f"a{index}": {"sDescription": name, "pFluorescentProbe": probe}
+        for index, name in enumerate(names)
+    }
+    metadata: Nd2Value = {
+        "bCalibrated": True,
+        "dCalibration": PIXEL_UM,
+        "sPicturePlanes": {"uiCount": count, "sPlaneNew": planes},
+    }
+    pixels = np.ascontiguousarray(frame, dtype=np.uint16).tobytes()
+    chunks = [
+        (b"ImageDataSeq|0!", bytes(8) + (zlib.compress(pixels) if compressed else pixels)),
+        (b"ImageAttributesLV!", _clx_item("SLxImageAttributes", attributes)),
+        (b"ImageMetadataSeqLV|0!", _clx_item("SLxPictureMetadata", metadata)),
+        (b"CustomData|AcqTimesCache!", struct.pack("<d", 0.0)),
+    ]
+    out = bytearray(struct.pack("<IIQ", ND2_MAGIC, 32, 64) + b"ND2 FILE SIGNATURE CHUNK NAME01!")
+    out += b"Ver3.0".ljust(64, b"\0")
+    listed = b""
+    for name, data in chunks:
+        out += bytes(-len(out) % 4096)
+        name_bytes = ND2_FRAME_NAME_BYTES if name.startswith(b"ImageDataSeq") else 32
+        listed += name + struct.pack("<QQ", len(out), len(data))
+        out += struct.pack("<IIQ", ND2_MAGIC, name_bytes, len(data))
+        out += name.ljust(name_bytes, b"\0") + data
+    out += bytes(-len(out) % 4096)
+    listed += b"ND2 CHUNK MAP SIGNATURE 0000001!" + struct.pack("<Q", len(out))
+    out += struct.pack("<IIQ", ND2_MAGIC, 32, len(listed)) + b"ND2 FILEMAP SIGNATURE NAME 0001!"
+    path.write_bytes(bytes(out + listed))
 
 
 def full_resolution(path: str | Path) -> tuple[np.ndarray, tuple[int, ...], str, str]:
@@ -228,6 +305,53 @@ def test_a_large_svs_keeps_a_working_copy_and_reads_full_resolution_from_the_sli
     assert read_pixel_size_um(copy) == pytest.approx(0.499)
     held = converted_from(path)
     assert held is not None and held.resolution == "working" and converted_from(copy) is not None
+
+
+def test_a_large_ome_tiff_scene_keeps_a_working_copy_read_from_the_slide(tmp_path: Path) -> None:
+    """A multi-image OME-TIFF's large scene keeps a working copy whose full-resolution windows
+    are the slide's own pixels, and its full copy is a full conversion; a small scene is
+    written as a full copy. A slide moved away is refused, naming it."""
+    slides = tmp_path / "slides"
+    slides.mkdir()
+    planes = write_ome_slide(slides / "wide.ome.tif", [(200, 3200), (120, 150)], ["wide", "small"])
+    found = section_images([str(slides)], tmp_path / CONVERTED_DIR).images
+    assert [Path(path).parent.name == WORKING_DIR for path in found] == [True, False]
+    wide = original_scene(found[0])
+    assert wide is not None and wide.size == (3200, 200)
+    window = read_original(wide, (2900, 20, 3150, 180))
+    assert all(
+        starmap(np.array_equal, zip(window.pages, planes[0][:, 20:180, 2900:3150], strict=True))
+    )
+    assert np.array_equal(full_resolution(full_copy(found[0]))[0], planes[0])
+    (slides / "wide.ome.tif").rename(tmp_path / "moved.ome.tif")
+    with pytest.raises(RefusedError, match="wide.ome.tif"):
+        read_original(wide, (0, 0, 10, 10))
+
+
+def test_an_uncompressed_nd2_keeps_a_working_copy_a_compressed_one_a_full_copy(
+    tmp_path: Path,
+) -> None:
+    """An uncompressed ND2's large scene keeps a working copy whose full-resolution windows are
+    sliced from the frame nd2 memory-maps; a compressed ND2, decoded a whole frame for each
+    window, is written as a full copy. A slide moved away is refused, naming it."""
+    slides = tmp_path / "slides"
+    slides.mkdir()
+    frame = np.stack([tissue(240, 3300, 1), tissue(240, 3300, 2)], axis=-1)
+    write_nd2(slides / "plain.nd2", frame)
+    write_nd2(slides / "packed.nd2", frame, compressed=True)
+    found = section_images([str(slides)], tmp_path / CONVERTED_DIR).images
+    assert [Path(path).name for path in found] == ["packed_s01.ome.tif", "plain_s01.ome.tif"]
+    assert [Path(path).parent.name == WORKING_DIR for path in found] == [False, True]
+    assert np.array_equal(full_resolution(found[0])[0], frame.transpose(2, 0, 1))
+    plain = original_scene(found[1])
+    assert plain is not None and plain.size == (3300, 240)
+    assert plain.pixel_size_um == pytest.approx(PIXEL_UM)
+    window = read_original(plain, (3000, 10, 3290, 230))
+    assert np.array_equal(np.stack(window.pages, axis=-1), frame[10:230, 3000:3290])
+    assert np.array_equal(full_resolution(full_copy(found[1]))[0], frame.transpose(2, 0, 1))
+    (slides / "plain.nd2").rename(tmp_path / "moved.nd2")
+    with pytest.raises(RefusedError, match="plain.nd2"):
+        read_original(plain, (0, 0, 10, 10))
 
 
 def test_a_job_of_a_slide_reads_its_sections_at_the_slide_s_resolution(tmp_path: Path) -> None:

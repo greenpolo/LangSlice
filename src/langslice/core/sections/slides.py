@@ -1,9 +1,11 @@
 """Slide files: each scene of a CZI, ND2, LIF, VSI, SVS, NDPI, OME-TIFF or OME-Zarr as a section.
 
 bioio's plugins read CZI, ND2, LIF, OME-TIFF and OME-Zarr, ``tiffslide`` reads SVS and NDPI, and
-Bio-Formats (``bioio-bioformats``, on a Java runtime fetched on first use) reads VSI.
-:func:`write_scene` writes a scene as a pyramidal OME-TIFF, whole or from its working level down
-(a working copy, whose full resolution is read from the slide through :func:`held_slide`).
+Bio-Formats (``bioio-bioformats``, on a Java runtime fetched on first use) reads VSI; an ND2's
+and an OME-TIFF's windows are read through ``nd2`` and ``tifffile`` themselves (:class:`Nd2Frames`,
+:class:`TiffImages`). :func:`write_scene` writes a scene as a pyramidal OME-TIFF, whole or from
+its working level down (a working copy, whose full resolution is read from the slide through
+:func:`held_slide`).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import os
 import re
 import shutil
 import threading
+import weakref
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,25 +48,25 @@ Reader = Literal[
 
 @dataclass(frozen=True)
 class SlideFormat:
-    """A slide format: its name endings, its reader, and whether that reader reads a window
-    about as fast as an OME-TIFF (*windows*: a working copy is kept, else a full copy)."""
+    """A slide format: its name endings and its reader."""
 
     name: str
     suffixes: tuple[str, ...]
     reader: Reader
-    windows: bool
 
 
 SLIDE_FORMATS: tuple[SlideFormat, ...] = (
-    SlideFormat("Zeiss CZI", (".czi",), "bioio-czi", windows=True),
-    SlideFormat("Nikon ND2", (".nd2",), "bioio-nd2", windows=False),
-    SlideFormat("Leica LIF", (".lif",), "bioio-lif", windows=True),
-    SlideFormat("OME-TIFF", (".ome.tif", ".ome.tiff", ".ome.btf"), "bioio-ome-tiff", windows=False),
-    SlideFormat("OME-Zarr", (".ome.zarr", ".zarr"), "bioio-ome-zarr", windows=True),
-    SlideFormat("Aperio SVS", (".svs",), "tiffslide", windows=True),
-    SlideFormat("Hamamatsu NDPI", (".ndpi",), "tiffslide", windows=True),
-    SlideFormat("Olympus VSI", (".vsi",), "bioio-bioformats", windows=False),
+    SlideFormat("Zeiss CZI", (".czi",), "bioio-czi"),
+    SlideFormat("Nikon ND2", (".nd2",), "bioio-nd2"),
+    SlideFormat("Leica LIF", (".lif",), "bioio-lif"),
+    SlideFormat("OME-TIFF", (".ome.tif", ".ome.tiff", ".ome.btf"), "bioio-ome-tiff"),
+    SlideFormat("OME-Zarr", (".ome.zarr", ".zarr"), "bioio-ome-zarr"),
+    SlideFormat("Aperio SVS", (".svs",), "tiffslide"),
+    SlideFormat("Hamamatsu NDPI", (".ndpi",), "tiffslide"),
+    SlideFormat("Olympus VSI", (".vsi",), "bioio-bioformats"),
 )
+WINDOWED_BIOIO: tuple[Reader, ...] = ("bioio-czi", "bioio-lif", "bioio-ome-zarr")
+"""The bioio readers that read a window about as fast as a converted OME-TIFF."""
 SLIDE_SUFFIXES: tuple[str, ...] = tuple(s for f in SLIDE_FORMATS for s in f.suffixes)
 CONVERTED_SUFFIX = ".ome.tif"
 EXTRA_SCENE = re.compile(r"(?i)\b(label|macro|overview|thumbnail|preview|slide ?preview)\b")
@@ -148,9 +151,12 @@ Box = tuple[int, int, int, int]
 
 
 class SlideReader(Protocol):
-    """An open slide: its scenes and their full-resolution windows."""
+    """An open slide: its scenes, their full-resolution windows, and whether a window reads
+    about as fast as a converted OME-TIFF's (*windows*: a working copy is kept, else a full
+    copy)."""
 
     scenes: list[Scene]
+    windows: bool
 
     def block_rows(self, scene: Scene, /) -> int:
         """The height of the blocks the file stores the scene in."""
@@ -207,9 +213,119 @@ def _open_with_java(open_image: Callable[[], BioImage]) -> BioImage:
         return open_image()
 
 
+class DirectWindows(Protocol):
+    """A slide's full-resolution windows read by its format's own library, past bioio."""
+
+    def window(self, scene: Scene, plane: int, box: Box, /) -> np.ndarray: ...
+
+    def close(self) -> None: ...
+
+
+class Nd2Frames:
+    """An uncompressed ND2's frames as ``nd2`` memory-maps them: a window is sliced out of its
+    frame (bioio-nd2 copies the whole frame, every channel, for each window it reads). The file
+    is closed with the reader, or as Python exits."""
+
+    def __init__(self, path: str | Path) -> None:
+        import nd2
+
+        self.handle = nd2.ND2File(path)
+        weakref.finalize(self, self.handle.close)
+        loops = self.handle.loop_indices
+        self.frame_at = {
+            (at.get("P", 0), at.get("T", 0), at.get("Z", 0)): i for i, at in enumerate(loops)
+        }
+        self.looped_channels = any("C" in at for at in loops)
+        self.middle_z = self.handle.sizes.get("Z", 1) // 2
+        self.channels = self.handle.attributes.channelCount or 1
+        self.components = self.handle.components_per_channel
+
+    @staticmethod
+    def opened(path: str | Path, scenes: list[Scene]) -> Nd2Frames | None:
+        """*path*'s frames; None where a window would decode a whole frame (a JPEG 2000 or
+        compressed ND2), a channel is a loop of its own, or a scene of *scenes* (one per
+        position) has no frame of its size."""
+        found = Nd2Frames(path)
+        attributes = found.handle.attributes
+        size = (attributes.widthPx, attributes.heightPx)
+        framed = all(
+            scene.size == size and (scene.index, 0, found.middle_z) in found.frame_at
+            for scene in scenes
+        )
+        stored = attributes.compressionType
+        if found.handle.is_legacy or stored not in {None, "none"} or found.looped_channels:
+            framed = False
+        if not framed:
+            found.close()
+            return None
+        return found
+
+    def window(self, scene: Scene, plane: int, box: Box, /) -> np.ndarray:
+        x0, y0, x1, y1 = box
+        index = self.frame_at[scene.index, 0, self.middle_z]
+        width, height = scene.size
+        frame = np.asarray(self.handle.read_frame(index)).reshape(
+            self.channels, height, width, self.components
+        )
+        if scene.rgb:
+            return np.array(frame[0, y0:y1, x0:x1, :3])
+        channel, component = divmod(plane, self.components)
+        return np.array(frame[channel, y0:y1, x0:x1, component])
+
+    def close(self) -> None:
+        self.handle.close()
+
+
+class TiffImages:
+    """An OME-TIFF's images through ``tifffile``: a window reads the tiles or strips it covers
+    (bioio-ome-tiff decodes the whole plane for each window it reads)."""
+
+    def __init__(self, path: str | Path) -> None:
+        import tifffile
+
+        self.handle = tifffile.TiffFile(path, is_mmstack=False)
+
+    @staticmethod
+    def opened(path: str | Path, scenes: list[Scene]) -> TiffImages | None:
+        """*path*'s images; None unless they are *scenes*, one to one and of the same sizes."""
+        found = TiffImages(path)
+        series = found.handle.series
+        sizes = [dict(zip(item.axes, item.shape, strict=True)) for item in series]
+        if [(size.get("X"), size.get("Y")) for size in sizes] != [scene.size for scene in scenes]:
+            found.close()
+            return None
+        return found
+
+    def window(self, scene: Scene, plane: int, box: Box, /) -> np.ndarray:
+        import zarr
+
+        x0, y0, x1, y1 = box
+        series = self.handle.series[scene.index]
+        picked: dict[str, int | slice] = {
+            "Y": slice(y0, y1),
+            "X": slice(x0, x1),
+            "S": slice(None),
+            "C": 0 if scene.rgb else plane,
+        }
+        index = tuple(
+            picked.get(axis, size // 2 if axis == "Z" else 0)
+            for axis, size in zip(series.axes, series.shape, strict=True)
+        )
+        store = series.aszarr(level=0)
+        try:
+            array = np.asarray(zarr.open_array(store, mode="r")[index])
+        finally:
+            store.close()
+        return array[..., :3] if scene.rgb else array
+
+    def close(self) -> None:
+        self.handle.close()
+
+
 class BioioSlide:
     """A slide read through bioio: each scene's middle Z plane at the first time point (a CZI's
-    blue, green, red colour samples turned to red, green, blue)."""
+    blue, green, red colour samples turned to red, green, blue), an uncompressed ND2's and an
+    OME-TIFF's windows through :class:`Nd2Frames` and :class:`TiffImages`."""
 
     def __init__(self, path: str | Path, kind: Reader) -> None:
         from bioio import BioImage
@@ -245,6 +361,12 @@ class BioioSlide:
                     pixel_size_um=float(size_x) if size_x else None,
                 )
             )
+        self.direct: DirectWindows | None = None
+        if kind == "bioio-nd2":
+            self.direct = Nd2Frames.opened(path, self.scenes)
+        elif kind == "bioio-ome-tiff":
+            self.direct = TiffImages.opened(path, self.scenes)
+        self.windows = kind in WINDOWED_BIOIO or self.direct is not None
 
     def _dims(self) -> Dimensions:
         """The current scene's dimensions (bioio's own annotation of them does not resolve)."""
@@ -276,6 +398,8 @@ class BioioSlide:
         return max(chunks[0]) if chunks and chunks[0] else PYRAMID.tile_px
 
     def window(self, scene: Scene, plane: int, box: Box, /) -> np.ndarray:
+        if self.direct is not None:
+            return self.direct.window(scene, plane, box)
         x0, y0, x1, y1 = box
         array = np.asarray(self._data(scene, plane)[y0:y1, x0:x1].compute())
         if not scene.rgb:
@@ -283,11 +407,15 @@ class BioioSlide:
         return array[..., 2::-1] if self.bgr else array[..., :3]
 
     def close(self) -> None:
-        """Nothing to close: bioio's readers open the file for each read."""
+        """Close the file a direct reader holds open (bioio's own open it for each read)."""
+        if self.direct is not None:
+            self.direct.close()
 
 
 class TiffSlide:
     """An Aperio SVS or Hamamatsu NDPI scan through tiffslide: one RGB scene, its main image."""
+
+    windows = True
 
     def __init__(self, path: str | Path) -> None:
         import tiffslide
@@ -315,6 +443,8 @@ class TiffSlide:
 class PlainImage:
     """A PNG, JPEG or TIFF section image as one scene (a QuPath project's plain images), read a
     window at a time where the file allows it."""
+
+    windows = True
 
     def __init__(self, path: str | Path) -> None:
         from langslice.core.sections.reading import read_pixel_size_um, section_file
