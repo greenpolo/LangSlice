@@ -8,13 +8,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, get_args
 
+from langslice.core.maps.section_maps import placement_problem, section_frame
 from langslice.core.refusal import RefusedError
 from langslice.core.stack.stack import named_section, named_sections
 from langslice.job.exports.abba import write_abba
 from langslice.job.exports.dmc_brainmap import write_dmc_brainmap
-from langslice.job.exports.fiji import write_fiji
-from langslice.job.exports.maps import SectionMaps, placed_maps, write_maps
+from langslice.job.exports.maps import SectionMaps, write_maps
+from langslice.job.exports.maps import section_maps as section_maps_of
 from langslice.job.exports.napari import write_napari
+from langslice.job.exports.outlines import write_fiji
 from langslice.job.exports.placed import Progress, Written, placed, quiet
 from langslice.job.exports.quint import write_quint
 from langslice.job.exports.qupath import write_qupath
@@ -163,7 +165,7 @@ def export(
         case "viewer":
             written = write_viewer(stack, ids, compare)
         case "maps":
-            written = write_maps(stack, ids, full_resolution)
+            written = write_maps(stack, ids, full_resolution=full_resolution)
         case "registration":
             written = write_registration(stack)
         case _:
@@ -188,4 +190,9 @@ def section_maps(
 ) -> SectionMaps:
     """One section's maps in memory, from the stack as it stands; refused for an unknown name."""
     stack = placed(job, workspace)
-    return placed_maps(stack, named_section(stack.state, section), full_resolution=full_resolution)
+    record = named_section(stack.state, section)
+    problem = placement_problem(record)
+    if problem is not None:
+        raise ValueError(f"{record.id}: {problem}")
+    frame = section_frame(stack.state, stack.workspace, record)
+    return section_maps_of(frame, stack.warp(record), full_resolution=full_resolution)

@@ -1,39 +1,53 @@
 """A section's atlas regions as outlines: polygons in its file's pixels for QuPath and Fiji,
 and border rings in display pixels for the run viewer, each region's mask (its own pixels and
-its subregions') traced with OpenCV's ``findContours``."""
+its subregions') traced with OpenCV's ``findContours``; and the Fiji export, one ImageJ ROI set
+per section, ``exports/fiji/<name>.zip``, for Fiji's ROI Manager."""
 
 from __future__ import annotations
 
+import importlib
+import zipfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, cast
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
-from scipy import ndimage
+from roifile import ROI_OPTIONS, ROI_TYPE, ImagejRoi
 
-from langslice.core.atlas.detail import RING_UNIT_PX, DetailLevel, at_depth
+from langslice.core.atlas.detail import RING_UNIT_PX, SIDE_NAMES, DetailLevel, at_depth
 from langslice.core.atlas.ontology import Ontology, ontology_of
 from langslice.core.atlas.planes import left_of_voxels
 from langslice.core.atlas.regions import HEMISPHERES, LEFT, Hemisphere
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.sections.reading import working_size
+from langslice.job.converting import full_copy
 from langslice.job.exports.maps import GridSampler, section_labels
-from langslice.job.exports.placed import sections_cost
+from langslice.job.exports.placed import (
+    FijiFacts,
+    Placed,
+    Written,
+    each_section,
+    placed_records,
+    sections_cost,
+)
 from langslice.runtime import executor
+from langslice.runtime.files import atomic_file
 
 if TYPE_CHECKING:
     from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import SectionRecord
-    from langslice.job.exports.placed import Placed
 
 Ring = np.ndarray
 Polygon = list[Ring]
 Box = tuple[slice, slice]
 OUTLINE_BYTES_PER_WORKING_PX = 96
+NDIMAGE = importlib.import_module("scipy.ndimage")
+"""scipy's ``ndimage``, whose results its stubs leave unknown."""
 
 
 @dataclass(frozen=True)
@@ -82,8 +96,8 @@ class _Leaves:
         flat = labels.ravel()
         ids = np.unique(flat[np.flatnonzero(np.r_[True, flat[1:] != flat[:-1]])])
         index = np.searchsorted(ids, labels).astype(np.int32)
-        found = cast("list[Box | None]", ndimage.find_objects(index + 1))
-        return cls(ids, index, [box for box in found if box is not None])
+        found = NDIMAGE.find_objects(index + 1)
+        return cls(ids, index, [(box[0], box[1]) for box in found if box is not None])
 
     def mask(self, members: Sequence[int]) -> tuple[Box, np.ndarray]:
         """The pixels of the ids at places *members*, over the box they span."""
@@ -132,13 +146,13 @@ def rings(
     for index, contour in enumerate(contours):
         if cv2.contourArea(contour) < ROI_TRACING.min_area_px:
             continue
-        simple = cv2.approxPolyDP(contour, ROI_TRACING.tolerance_px, True).reshape(-1, 2)
+        simple = cv2.approxPolyDP(contour, ROI_TRACING.tolerance_px, closed=True).reshape(-1, 2)
         if len(simple) < 3:
             continue
         closed = np.concatenate([simple, simple[:1]]).astype(np.float64)
         closed = (closed + np.asarray(origin) + 0.5) * np.asarray(scale)
         found[index] = np.round(closed, ROI_TRACING.decimals)
-    links = cast("list[list[int]]", hierarchy[0].tolist())
+    links: list[list[int]] = hierarchy[0].tolist()
     polygons: list[Polygon] = []
     for index, outer in found.items():
         if links[index][3] != -1:
@@ -204,10 +218,9 @@ def section_outlines(placed: Placed, record: SectionRecord, *, split: bool) -> S
     hemispheres: dict[Hemisphere, list[Polygon]] = {}
     inside = labels > 0
     if inside.any():
-        nearest = ndimage.distance_transform_edt(
+        rows, cols = NDIMAGE.distance_transform_edt(
             ~inside, return_distances=False, return_indices=True
         )
-        rows, cols = cast("np.ndarray", nearest)
         on_left = left[rows, cols]
         hemispheres = {"left": rings(on_left, scale), "right": rings(~on_left, scale)}
     return SectionOutlines(_region_outlines(ontology, labels, None, scale), hemispheres)
@@ -223,9 +236,8 @@ def outline_cost(stack: Placed, records: Sequence[SectionRecord]) -> executor.Co
             sized = working_size(stack.workspace.image_path(record.id))
         except IMAGE_FAILURES:
             continue
-        if sized is not None:
-            (width, height), _factor = sized
-            largest = max(largest, width * height * OUTLINE_BYTES_PER_WORKING_PX)
+        (width, height), _factor = sized
+        largest = max(largest, width * height * OUTLINE_BYTES_PER_WORKING_PX)
     return sections_cost(largest)
 
 
@@ -261,8 +273,7 @@ def _smooth_points(annotation: np.ndarray, uniform: np.ndarray, points: np.ndarr
     """The Gaussian-weighted mode of the 4 x 4 voxels around each native point (0 off the
     plane; a tie goes to the id met first); *uniform* marks the voxels whose window is one id."""
     rows, cols = annotation.shape[:2]
-    base = np.floor(points).astype(np.int64)
-    base_col, base_row = base[:, 0], base[:, 1]
+    base_col, base_row = np.floor(points).astype(np.int64).T
     out = np.zeros(len(points), dtype=np.uint32)
     on_plane = (base_row >= 0) & (base_row < rows) & (base_col >= 0) & (base_col < cols)
     same = np.zeros(len(points), dtype=bool)
@@ -336,7 +347,8 @@ def mask_rings(
     if len(contours) == 0:
         return []
     found: list[list[int]] = []
-    for contour, link in zip(contours, cast("list[list[int]]", hierarchy[0].tolist()), strict=True):
+    links: list[list[int]] = hierarchy[0].tolist()
+    for contour, link in zip(contours, links, strict=True):
         if link[3] == -1:
             continue
         points = contour.reshape(-1, 2).astype(np.int64) - 1
@@ -349,10 +361,12 @@ def mask_rings(
         area8 = abs(int(np.dot(pr, np.roll(pc, -1)) - np.dot(pc, np.roll(pr, -1))))
         if area8 < BORDER_TRACING.min_area_px * 8.0:
             continue
-        grid = np.c_[pc * 0.5 + (offset[1] - 1.0), pr * 0.5 + (offset[0] - 1.0), np.ones(len(pc))]
+        grid = np.column_stack(
+            (pc * 0.5 + (offset[1] - 1.0), pr * 0.5 + (offset[0] - 1.0), np.ones(len(pc)))
+        )
         steps = np.round((grid @ to_display.T)[:, :2] / RING_UNIT_PX).astype(np.int64)
         steps[1:] = np.diff(steps, axis=0)
-        found.append(cast("list[int]", steps.ravel().tolist()))
+        found.append(steps.ravel().tolist())
     return found
 
 
@@ -392,3 +406,80 @@ def trace(
         traced.levels.append(regions)
     traced.left = mask_rings(grid.left & (grid.labels > 0), (0, 0), to_display)
     return traced
+
+
+PATH_MOVE, PATH_LINE, PATH_CLOSE = 0.0, 1.0, 4.0
+
+
+def outline_roi(polygons: list[Polygon], name: str, colour: tuple[int, int, int]) -> ImagejRoi:
+    """*polygons* (file pixels) as one ImageJ ROI named *name*, outlined in *colour*: a polygon
+    ROI for one piece without holes, else a composite ROI of its pieces and holes."""
+    if len(polygons) == 1 and len(polygons[0]) == 1:
+        roi = ImagejRoi.frompoints(polygons[0][0][:-1], name=name)
+        roi.roitype = ROI_TYPE.POLYGON
+        roi.options = ROI_OPTIONS.SUB_PIXEL_RESOLUTION
+    else:
+        roi = ImagejRoi(name=name)
+        roi.roitype = ROI_TYPE.RECT
+        steps: list[np.ndarray] = []
+        for ring in (ring for polygon in polygons for ring in polygon):
+            moves = np.full(len(ring) - 1, PATH_LINE)
+            moves[0] = PATH_MOVE
+            steps += [np.column_stack([moves, ring[:-1]]).ravel(), np.array([PATH_CLOSE])]
+        roi.multi_coordinates = np.concatenate(steps).astype(np.float32)
+        roi.shape_roi_size = len(roi.multi_coordinates)
+        points = np.concatenate([ring for polygon in polygons for ring in polygon])
+        low, high = np.floor(points.min(axis=0)), np.ceil(points.max(axis=0))
+        roi.left, roi.top = int(low[0]), int(low[1])
+        roi.right, roi.bottom = int(high[0]), int(high[1])
+    roi.stroke_color = bytes((255, *colour))
+    return roi
+
+
+def write_roi_set(path: Path, rois: list[ImagejRoi]) -> int:
+    """Write *rois* as one ROI set of ``<name>.roi`` entries (ImageJ reads an acronym's ``/``
+    whole); how many it holds."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        atomic_file(path, "wb") as handle,
+        zipfile.ZipFile(handle, "w", zipfile.ZIP_DEFLATED) as archive,
+    ):
+        for roi in rois:
+            archive.writestr(f"{roi.name}.roi", roi.tobytes())
+    return len(rois)
+
+
+def write_fiji(stack: Placed, sections: Sequence[str]) -> Written:
+    """Write the ROI sets of the placed sections among *sections* (every one when empty), each
+    region of each hemisphere one ROI with its properties; refused when none is placed."""
+    records, skipped = placed_records(stack, sections)
+    folder = stack.out / "fiji"
+
+    def write_set(record: SectionRecord) -> tuple[Path, int, Path]:
+        image = full_copy(stack.workspace.image_path(record.id))
+        rois: list[ImagejRoi] = []
+        for region in section_outlines(stack, record, split=True).regions:
+            side = SIDE_NAMES[region.side] if region.side else ""
+            roi = outline_roi(region.polygons, f"{side}: {region.acronym}", region.colour)
+            properties = (
+                ("id", region.region_id),
+                ("parent_id", region.parent_id),
+                ("acronym", region.acronym),
+                ("name", region.name),
+                ("hemisphere", side or None),
+            )
+            roi.props = "".join(f"{key}: {value}\n" for key, value in properties)
+            rois.append(roi)
+        path = folder / f"{stack.job.layout.section_name(record.id)}.zip"
+        return path, write_roi_set(path, rois), image
+
+    done, failed = each_section(stack, records, write_set, outline_cost(stack, records))
+    regions = sum(count for _record, (_path, count, _image) in done)
+    return Written(
+        path=folder,
+        message=f"{len(done)} sections, {regions} regions",
+        files=[path for _record, (path, _count, _image) in done],
+        sections=[record.id for record, _outcome in done],
+        skipped=[*skipped, *failed],
+        facts=FijiFacts(images={path: image for _record, (path, _count, image) in done}),
+    )

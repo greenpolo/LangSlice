@@ -6,12 +6,11 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -21,16 +20,16 @@ from PIL import Image
 from langslice import __version__
 from langslice.core.atlas.atlas import AUGMENTED_AP_OFFSET_MM, AUGMENTED_ATLAS
 from langslice.core.geometry.transforms import AffineTransform
+from langslice.core.jsonable import JsonObject
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.sections.images import PREPROCESSED, image_plane
 from langslice.core.space import AtlasFacts, atlas_facts
 from langslice.job.exports.placed import (
     Placed,
-    Skipped,
     Written,
+    each_section,
     nothing_placed,
     placed_records,
-    split,
 )
 from langslice.runtime import executor
 from langslice.runtime.files import atomic_file, write_json_atomic
@@ -119,7 +118,7 @@ def atlas_um_to_quicknii_points(points_um: npt.ArrayLike, atlas: AtlasFacts) -> 
     atlas, shift, bg_space, quicknii_space = _spaces(atlas)
     resolution = np.asarray(atlas.resolution_um, dtype=np.float64)
     edges = (np.asarray(points_um, dtype=np.float64).reshape(-1, 3) - shift) / resolution
-    edges = edges + VOXEL_EDGE_TO_CENTRE
+    edges += VOXEL_EDGE_TO_CENTRE
     return np.asarray(bg_space.map_points_to(quicknii_space, edges), dtype=np.float64)
 
 
@@ -152,7 +151,7 @@ def perpendicular_anchoring(anchoring: Sequence[float]) -> list[float]:
     values = np.asarray(anchoring, dtype=np.float64)
     origin, u, v = values[:3], values[3:6], values[6:]
     u1 = float(np.linalg.norm(u))
-    if u1 == 0.0:
+    if u1 <= 0.0:
         raise ValueError("the anchoring's u is zero")
     e1 = u / u1
     v1 = float(v @ e1)
@@ -167,7 +166,7 @@ def perpendicular_anchoring(anchoring: Sequence[float]) -> list[float]:
     new_u = float(r1 @ u) * r1
     new_v = float(r2 @ v) * r2
     new_origin = origin + (u + v - new_u - new_v) / 2.0
-    numbers = cast("list[float]", np.concatenate([new_origin, new_u, new_v]).tolist())
+    numbers: list[float] = np.concatenate([new_origin, new_u, new_v]).tolist()
     return [round(value, 6) for value in numbers]
 
 
@@ -199,6 +198,17 @@ def markers_on_anchoring(
     return [list(map(float, row)) for row in rows]
 
 
+def base_name(filename: str) -> str:
+    """The last path component of *filename* (``/`` and ``\\`` both separate)."""
+    return re.split(r"[\\/]", filename)[-1]
+
+
+def section_number(filename: str) -> int | None:
+    """The one ``_sNNN`` section number in *filename*'s base name, else None."""
+    found = SECTION_NUMBER.findall(Path(base_name(filename)).stem)
+    return int(found[0]) if len(found) == 1 else None
+
+
 @dataclass(frozen=True)
 class QuintRow:
     """One placed section of the QUINT files: its image copy's name and number, the file's
@@ -211,58 +221,12 @@ class QuintRow:
     markers: list[list[float]]
 
 
-def job_export(
-    rows: Sequence[QuintRow], atlas: AtlasFacts, *, write_markers: bool = False
-) -> dict[str, Any]:
-    """The sections as QUINT JSON: each anchoring the exact one made perpendicular (as QuickNII
-    and VisuAlign show it); with *write_markers* (``visualign.json``) markers carry what that
-    drops, so the file reproduces LangSlice's map."""
-    slices: list[dict[str, Any]] = []
-    for row in rows:
-        exact = to_target_grid(
-            anchoring_from_pixel_map(row.pixel_to_atlas_um, *row.size, atlas), atlas
-        )
-        anchoring = perpendicular_anchoring(exact)
-        markers = (
-            markers_on_anchoring(row.markers, exact, anchoring, row.size) if write_markers else []
-        )
-        slices.append(
-            {
-                "filename": os.path.basename(row.filename),
-                "anchoring": anchoring,
-                "height": row.size[1],
-                "width": row.size[0],
-                "nr": row.nr,
-                "markers": markers,
-            }
-        )
-    target = quicknii_target(atlas.name)
-    return {"name": "", "target": target, "aligner": f"langslice_{__version__}", "slices": slices}
-
-
-def base_name(filename: str) -> str:
-    """The last path component of *filename* (``/`` and ``\\`` both separate)."""
-    return re.split(r"[\\/]", filename)[-1]
-
-
-def section_number(filename: str) -> int | None:
-    """The one ``_sNNN`` section number in *filename*'s base name, else None."""
-    found = SECTION_NUMBER.findall(os.path.splitext(base_name(filename))[0])
-    return int(found[0]) if len(found) == 1 else None
-
-
-def _row(
-    stack: Placed, number: int, record: SectionRecord
-) -> tuple[QuintRow, Path | None] | Skipped:
-    """One section's row and its PNG copy (None when its image cannot be read), or the section
-    skipped when its frame or deformation cannot be read."""
-    try:
-        frame = section_frame(stack.state, stack.workspace, record)
-        warp = stack.warp(record)
-        markers = [] if warp is None else residual_markers(frame, warp)
-    except (OSError, ValueError) as exc:
-        logger.warning("Not exported: %s", record.id, exc_info=True)
-        return Skipped(record.id, str(exc))
+def _row(stack: Placed, number: int, record: SectionRecord) -> tuple[QuintRow, Path | None]:
+    """One section's row and its PNG copy (None when its image cannot be read); ``OSError`` or
+    ``ValueError`` when its frame or deformation cannot be read."""
+    frame = section_frame(stack.state, stack.workspace, record)
+    warp = stack.warp(record)
+    markers = [] if warp is None else residual_markers(frame, warp)
     stem = Path(record.id).stem
     name = f"{stem}.png" if section_number(record.id) == number else f"{stem}_s{number:03d}.png"
     row = QuintRow(name, number, frame.file_size, frame.pixel_to_atlas_um(), markers)
@@ -280,7 +244,9 @@ def _row(
 
 def write_quint(stack: Placed, opens: Literal["quicknii", "visualign"]) -> Written:
     """Write both QUINT files and the placed sections' PNG copies, removing the copies an
-    earlier export left; ``path`` is the file *opens* names. Refused when none is placed."""
+    earlier export left; ``path`` is the file *opens* names. Each anchoring is the exact one
+    made perpendicular (as QuickNII and VisuAlign show it); ``visualign.json``'s markers carry
+    what that drops, so it reproduces LangSlice's map. Refused when no section is placed."""
     ids = [record.id for record in stack.state.in_order()]
     parsed = [section_number(name) for name in ids]
     numbers = [number for number in parsed if number is not None]
@@ -294,10 +260,12 @@ def write_quint(stack: Placed, opens: Literal["quicknii", "visualign"]) -> Writt
     except (OSError, ValueError, KeyError, TypeError):
         previous = []
     stack.out.mkdir(parents=True, exist_ok=True)
-    outcomes = executor.map(
-        lambda record: _row(stack, number_of[record.id], record), records, cost=executor.Cost(cpu=0)
+    done, skipped = each_section(
+        stack,
+        records,
+        lambda record: _row(stack, number_of[record.id], record),
+        executor.Cost(cpu=0),
     )
-    done, skipped = split(records, outcomes)
     if not done:
         raise nothing_placed(skipped)
     rows = [row for _record, (row, _copy) in done]
@@ -305,9 +273,33 @@ def write_quint(stack: Placed, opens: Literal["quicknii", "visualign"]) -> Writt
     for name in set(previous) - {row.filename for row in rows}:
         if name.lower().endswith(".png"):
             (stack.out / name).unlink(missing_ok=True)
-    facts = atlas_facts(stack.workspace.atlas)
-    for name, markers in ((QUICKNII_FILE, False), (VISUALIGN_FILE, True)):
-        write_json_atomic(str(stack.out / name), job_export(rows, facts, write_markers=markers))
+    atlas = atlas_facts(stack.workspace.atlas)
+    target = quicknii_target(atlas.name)
+    for name, with_markers in ((QUICKNII_FILE, False), (VISUALIGN_FILE, True)):
+        slices: list[JsonObject] = []
+        for row in rows:
+            exact = to_target_grid(
+                anchoring_from_pixel_map(row.pixel_to_atlas_um, *row.size, atlas), atlas
+            )
+            anchoring = perpendicular_anchoring(exact)
+            markers = (
+                markers_on_anchoring(row.markers, exact, anchoring, row.size)
+                if with_markers
+                else []
+            )
+            slices.append(
+                {
+                    "filename": row.filename,
+                    "anchoring": anchoring,
+                    "height": row.size[1],
+                    "width": row.size[0],
+                    "nr": row.nr,
+                    "markers": markers,
+                }
+            )
+        aligner = f"langslice_{__version__}"
+        document = {"name": "", "target": target, "aligner": aligner, "slices": slices}
+        write_json_atomic(str(stack.out / name), document)
     return Written(
         path=stack.out / f"{opens}.json",
         message=f"{len(copies)} sections",
@@ -355,4 +347,4 @@ def residual_markers(frame: SectionFrame, warp: DeformableRecord) -> list[list[f
     markers = np.column_stack([linear + 0.5, grid_x, grid_y])
     if not np.isfinite(markers).all():
         raise ValueError(f"{frame.section_id}: the residual markers are not finite")
-    return cast("list[list[float]]", markers.tolist())
+    return markers.tolist()

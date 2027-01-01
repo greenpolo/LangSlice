@@ -16,11 +16,16 @@ import numpy as np
 
 from langslice.core.atlas.detail import SIDE_NAMES
 from langslice.core.atlas.ontology import Ontology, ontology_of
+from langslice.core.jsonable import JsonObject
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.space import atlas_facts
 from langslice.job.converting import converted_from, full_copy
-from langslice.job.exports.fiji import outline_roi, write_roi_set
-from langslice.job.exports.outlines import outline_cost, section_outlines
+from langslice.job.exports.outlines import (
+    outline_cost,
+    outline_roi,
+    section_outlines,
+    write_roi_set,
+)
 from langslice.job.exports.placed import (
     UM_PER_MM,
     ErrorUm,
@@ -69,10 +74,10 @@ def ontology_file(atlas: str) -> str:
     return f"{atlas}-Ontology.json"
 
 
-def ontology_record(ontology: Ontology, atlas: str) -> dict[str, Any]:
+def ontology_record(ontology: Ontology, atlas: str) -> JsonObject:
     """The ontology as ABBA's ``<atlas>-Ontology.json``; ``ValueError`` without one root."""
 
-    def node(sid: int) -> dict[str, Any]:
+    def node(sid: int) -> JsonObject:
         data = {"name": ontology.name[sid], "acronym": ontology.acronym[sid], "id": str(sid)}
         children = [node(child) for child in ontology.children(sid)]
         return {
@@ -88,7 +93,7 @@ def ontology_record(ontology: Ontology, atlas: str) -> dict[str, Any]:
     return {"name": atlas, "namingProperty": "acronym", "root": node(roots[0])}
 
 
-def _affine(matrix: np.ndarray) -> dict[str, Any]:
+def _affine(matrix: np.ndarray) -> JsonObject:
     """A 3x4 matrix as imglib2's ``AffineTransform3D`` (row-packed)."""
     return {"type": "AffineTransform3D", "affinetransform3d": np.ravel(matrix[:3]).tolist()}
 
@@ -137,7 +142,7 @@ class PlaneFrame:
 class Transform:
     """A section's transform file, and its spline's error when it has one."""
 
-    record: dict[str, Any]
+    record: JsonObject
     error_um: ErrorUm | None = None
 
 
@@ -148,11 +153,10 @@ class NoTransform(Skipped):
     error_um: ErrorUm | None = None
 
 
-def _sequence(steps: list[dict[str, Any]]) -> dict[str, Any]:
+def _sequence(steps: list[JsonObject]) -> JsonObject:
     """*steps* as imglib2's ``InvertibleRealTransformSequence``, applied in order."""
-    record: dict[str, Any] = {"type": "InvertibleRealTransformSequence", "size": len(steps)}
-    record.update({f"realTransform_{index}": step for index, step in enumerate(steps)})
-    return record
+    numbered = {f"realTransform_{index}": step for index, step in enumerate(steps)}
+    return {"type": "InvertibleRealTransformSequence", "size": len(steps), **numbered}
 
 
 def section_transform(
@@ -169,23 +173,11 @@ def section_transform(
     marks = world_landmarks(
         frame, warp, file_to_world, native_to_world, tolerance_mm=SPLINE_TOLERANCE_MM
     )
-    error = ErrorUm.of_mm(marks.error.median_mm, marks.error.p99_mm, marks.error.max_mm)
+    error = ErrorUm.of(marks.error)
     if error.max > MAX_SPLINE_ERROR_UM:
-        reason = f"its warp as a spline is up to {error.max:.0f} µm from LangSlice's"
+        reason = f"its warp as a spline is up to {error.max:.0f} \N{MICRO SIGN}m from LangSlice's"
         return NoTransform(frame.section_id, reason, error)
-    spline = {
-        "type": "ThinplateSplineTransform",
-        "srcPts": np.asarray(marks.target_mm).T.tolist(),
-        "tgtPts": np.asarray(marks.source_mm).T.tolist(),
-    }
-    wrapped = {
-        "type": "InvertibleWrapped2DTransformAs3D",
-        "wrappedTransform": {
-            "type": "WrappedIterativeInvertibleRealTransform",
-            "wrappedTransform": spline,
-        },
-    }
-    steps = [_affine(plane.to_plane), wrapped, _affine(plane.plane_to_pixel())]
+    steps = [_affine(plane.to_plane), marks.spline(), _affine(plane.plane_to_pixel())]
     return Transform(_sequence(steps), error_um=error)
 
 

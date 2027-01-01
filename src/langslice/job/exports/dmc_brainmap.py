@@ -107,7 +107,8 @@ def _shift_angle(shift: int, size: int) -> float:
     angle = round(
         math.degrees(math.atan((shift + math.copysign(ANGLE_MARGIN, shift)) / (size / 2))), 6
     )
-    assert int(math.tan(math.radians(angle)) * (size / 2)) == shift
+    if int(math.tan(math.radians(angle)) * (size / 2)) != shift:
+        raise ArithmeticError(f"no angle of six decimals shifts DMC's plane by {shift} voxels")
     return angle
 
 
@@ -141,27 +142,13 @@ def _sampled(
     return pixels, np.stack([x, y, z], axis=1), inside
 
 
-def dmc_placement(
-    pixel_to_atlas_um: np.ndarray, file_size: tuple[int, int], frame: DmcFrame
-) -> DmcPlacement:
-    """A section's linear map *pixel_to_atlas_um* as DMC's plane and point pairs."""
-    width, height = int(file_size[0]), int(file_size[1])
-    matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
-    voxels = np.stack(
-        [matrix[axis.index, [1, 0, 2]] / axis.resolution_um for axis in (frame.x, frame.y, frame.z)]
-    )
-    in_plane = voxels[:2, :2]
-    if abs(float(np.linalg.det(in_plane))) < 1e-9:
-        raise ValueError("the section's plane contains the atlas plane's normal")
-    slope_x, slope_y = (float(v) for v in voxels[2, :2] @ np.linalg.inv(in_plane))
-    x_shift = int(round(slope_x * (frame.x.size / 2 - 1)))
-    y_shift = int(round(slope_y * frame.y.size / 2))
-    _pixels, points, inside = _sampled(voxels, (width, height), DEPTH_GRID, frame)
-    if not inside.any():
-        raise ValueError("the section does not reach DMC's atlas plane")
-    x, y, depth = points[inside].T
-    grid = (np.floor(x + 0.5), np.floor(y + 0.5))
-    middle = int(round(float(np.mean(depth - dmc_depth(0, x_shift, y_shift, frame, grid)))))
+def _z_voxel(points: np.ndarray, shifts: tuple[int, int], frame: DmcFrame) -> int:
+    """The centre voxel whose truncated plane misses the section's voxels *points* least;
+    ``ValueError`` when that plane leaves the atlas volume at a corner."""
+    x_shift, y_shift = shifts
+    grid = (np.floor(points[:, 0] + 0.5), np.floor(points[:, 1] + 0.5))
+    depth = points[:, 2]
+    middle = round(float(np.mean(depth - dmc_depth(0, x_shift, y_shift, frame, grid))))
     candidates = range(middle - 2, middle + 3)
     misses = [
         float(np.mean(np.abs(np.trunc(dmc_depth(z, x_shift, y_shift, frame, grid)) - depth)))
@@ -176,7 +163,29 @@ def dmc_placement(
             "at its cutting angles the plane leaves the atlas volume at a "
             "corner of DMC-BrainMap's atlas plane, which DMC-BrainMap refuses"
         )
-    atlas_dots, sample_dots = _pairs(voxels, (width, height), frame)
+    return z_voxel
+
+
+def dmc_placement(
+    pixel_to_atlas_um: np.ndarray, file_size: tuple[int, int], frame: DmcFrame
+) -> DmcPlacement:
+    """A section's linear map *pixel_to_atlas_um* as DMC's plane and point pairs."""
+    size = (int(file_size[0]), int(file_size[1]))
+    matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
+    voxels = np.stack(
+        [matrix[axis.index, [1, 0, 2]] / axis.resolution_um for axis in (frame.x, frame.y, frame.z)]
+    )
+    in_plane = voxels[:2, :2]
+    if abs(float(np.linalg.det(in_plane))) < 1e-9:
+        raise ValueError("the section's plane contains the atlas plane's normal")
+    slopes = voxels[2, :2] @ np.linalg.inv(in_plane)
+    x_shift = round(float(slopes[0]) * (frame.x.size / 2 - 1))
+    y_shift = round(float(slopes[1]) * frame.y.size / 2)
+    _pixels, points, inside = _sampled(voxels, size, DEPTH_GRID, frame)
+    if not inside.any():
+        raise ValueError("the section does not reach DMC's atlas plane")
+    z_voxel = _z_voxel(points[inside], (x_shift, y_shift), frame)
+    atlas_dots, sample_dots = _pairs(voxels, size, frame)
     resolution = frame.z.resolution_um
     z_mm = round((frame.z_bregma - z_voxel) * resolution / 1000.0, dmc_decimals(resolution))
     return DmcPlacement(

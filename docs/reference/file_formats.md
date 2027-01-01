@@ -723,7 +723,7 @@ and height over the grid's.
 
 Written only on request, by the window's **Export ‣ Fiji ROI sets (.zip)** or
 the library's `job.export("fiji")` (`sections`: the section ids to write;
-every placed section when empty), `job/exports/fiji.py`.
+every placed section when empty), `job/exports/outlines.py`.
 `fiji/<name>.zip` (`<name>` as for `sections/<name>/`) is an ImageJ ROI set
 of the section's regions, traced as for `qupath/` but per hemisphere (the
 animal's, from each pixel's atlas point), on the pixels of its image file at
