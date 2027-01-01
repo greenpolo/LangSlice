@@ -1,24 +1,41 @@
-"""Atlas planes: a batch reads what each plane reads alone, points read what scipy reads at the
-plane's own indices, a flat plane on the grid is its voxel plane laid out as pictures show it,
-and hemispheres and region masks follow the atlas's axes."""
+"""Atlas planes: a position is one plane at every cutting angle, at ``position_mm / resolution``
+along the slicing axis, and a flat plane is read exactly (on a voxel plane, between two, refused
+outside); a batch reads what each plane reads alone, points read what scipy reads at the plane's
+own indices, and hemispheres and region masks follow the atlas's axes."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
+from hypothesis import assume, given
+from hypothesis import strategies as st
 from scipy.ndimage import map_coordinates
 
-from langslice.core.atlas.atlas import BrainAtlas
-from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes, left_is_high_index, plane_axes
+from langslice.core.atlas.atlas import BrainAtlas, get_position_range_mm
+from langslice.core.atlas.planes import (
+    ANNOTATION,
+    SNAP_TOLERANCE_VOXELS,
+    AtlasPlanes,
+    left_is_high_index,
+    plane_axes,
+)
 from langslice.core.atlas.regions import PlaneSides, RegionSet
+from langslice.core.pictures.atlas_plane import brain_mask, template_picture
 from langslice.core.space import PLANES, Plane, shown_transposed
 from tests.allen_slab import AllenSlab, toy_atlas
 
+SLAB = AllenSlab()
 SHAPE = (14, 10, 12)
 RESOLUTION_UM = (40.0, 50.0, 25.0)
 BIG_ID = 484682516
-ACROSS = {"coronal": "ml", "horizontal": "ml", "sagittal": "ap"}
-DOWN = {"coronal": "dv", "horizontal": "ap", "sagittal": "dv"}
+VANISHING_ANGLE_DEG = 1e-9
+LIMIT_TOLERANCE_VOXELS = 1e-6
+HAIR_VOXELS = 2 * SNAP_TOLERANCE_VOXELS
+ONE_GREY_LEVEL = 1
+INSIDE = 1e-3
+planes_cut = st.sampled_from(PLANES)
+fractions = st.floats(min_value=INSIDE, max_value=1.0 - INSIDE, allow_nan=False)
+signs = st.sampled_from((-1.0, 1.0))
 
 
 def atlas(orientation: str = "asr") -> BrainAtlas:
@@ -40,6 +57,90 @@ def scattered(planes: AtlasPlanes, count: int = 300) -> np.ndarray:
     return np.random.default_rng(5).uniform([-2.0, -2.0], [columns + 1.0, rows + 1.0], (count, 2))
 
 
+def resolution_mm(plane: Plane) -> float:
+    return SLAB.resolution[plane_axes(SLAB, plane)[0]] / 1000.0
+
+
+def voxel_plane(volume: np.ndarray, index: int, plane: Plane) -> np.ndarray:
+    """Voxel plane *index* of *volume* along *plane*'s normal, laid out as a picture shows it."""
+    voxels = np.take(volume, index, axis=plane_axes(SLAB, plane)[0])
+    return voxels.T if shown_transposed(plane) else voxels
+
+
+def grey(picture: object) -> np.ndarray:
+    return np.asarray(picture, dtype=np.int64)
+
+
+@given(planes_cut, fractions, signs, signs)
+def test_a_flat_plane_is_the_limit_of_a_tilted_plane(
+    plane: Plane, fraction: float, pitch_sign: float, yaw_sign: float
+) -> None:
+    """Each pixel's index, the template (within a grey level), the labels and the silhouette at
+    (0, 0) are a vanishing tilt's, at ``position_mm / resolution``; halfway between voxel planes
+    labels have no limit, so no position is drawn there."""
+    low, high = get_position_range_mm(SLAB, plane=plane)
+    position = low + fraction * (high - low)
+    tilt = (pitch_sign * VANISHING_ANGLE_DEG, yaw_sign * VANISHING_ANGLE_DEG)
+    flat, tilted = (
+        AtlasPlanes.at(SLAB, plane, position),
+        AtlasPlanes.at(SLAB, plane, position, *tilt),
+    )
+    near = {"atol": LIMIT_TOLERANCE_VOXELS, "rtol": 0}
+    assert np.allclose(flat.pixel_to_index(), tilted.pixel_to_index(), **near)
+    assert np.allclose(flat.index_grid(), tilted.index_grid(), **near)
+    index = position / resolution_mm(plane)
+    normal = flat.index_grid()[plane_axes(SLAB, plane)[0]]
+    assert np.allclose(normal, index, atol=SNAP_TOLERANCE_VOXELS, rtol=0)
+    assume(abs(index % 1.0 - 0.5) > HAIR_VOXELS)
+    assert np.abs(grey(template_picture(flat)) - grey(template_picture(tilted))).max() <= 1
+    labels = flat.sample(ANNOTATION)
+    assert np.array_equal(labels, tilted.sample(ANNOTATION))
+    size = (labels.shape[1], labels.shape[0])
+    assert np.array_equal(brain_mask(flat, size), brain_mask(tilted, size))
+
+
+@given(
+    planes_cut, st.integers(min_value=0, max_value=200), st.floats(min_value=0.0, max_value=0.95)
+)
+def test_a_flat_plane_between_voxel_planes_lies_between_them(
+    plane: Plane, step: int, part: float
+) -> None:
+    """Between voxel planes the image is the two mixed by distance and the labels the nearer's;
+    on one it is that voxel plane."""
+    assume(abs(part - 0.5) > HAIR_VOXELS)
+    volume = np.asarray(SLAB.template)
+    index = step % (volume.shape[plane_axes(SLAB, plane)[0]] - 1)
+    planes = AtlasPlanes.at(SLAB, plane, (index + part) * resolution_mm(plane))
+    below = voxel_plane(volume, index, plane).astype(np.float64)
+    mixed = (1.0 - part) * below + part * voxel_plane(volume, index + 1, plane)
+    sampled = planes.sample(order=1)
+    assert np.allclose(sampled, mixed, atol=1e-3 * float(mixed.max() + 1.0), rtol=0)
+    nearer = voxel_plane(np.asarray(SLAB.annotation), index + (part > 0.5), plane)
+    assert np.array_equal(planes.sample(ANNOTATION), nearer)
+
+
+@given(planes_cut, st.floats(min_value=0.51, max_value=50.0), st.booleans())
+def test_a_flat_plane_outside_the_volume_is_refused(
+    plane: Plane, voxels_out: float, before: bool
+) -> None:
+    """Every reader refuses a plane nearest a voxel plane outside; half a voxel past is read."""
+    count = SLAB.template.shape[plane_axes(SLAB, plane)[0]]
+    position = (-voxels_out if before else count - 1 + voxels_out) * resolution_mm(plane)
+    outside = AtlasPlanes.at(SLAB, plane, position)
+    for read in (
+        outside.pixel_to_index,
+        outside.index_grid,
+        lambda: outside.sample(ANNOTATION),
+        lambda: template_picture(outside),
+    ):
+        with pytest.raises(ValueError, match="is outside"):
+            read()
+    edge = (-0.49 if before else count - 1 + 0.49) * resolution_mm(plane)
+    assert AtlasPlanes.at(SLAB, plane, edge).pixel_to_index().shape == (3, 3)
+    with pytest.raises(ValueError, match="finite"):
+        AtlasPlanes.at(SLAB, plane, float("nan"))
+
+
 @pytest.mark.parametrize("plane", PLANES)
 def test_a_batch_of_planes_reads_what_each_plane_reads_alone(plane: Plane) -> None:
     held = atlas()
@@ -48,21 +149,24 @@ def test_a_batch_of_planes_reads_what_each_plane_reads_alone(plane: Plane) -> No
     assert many.batch_shape == (2, 2)
     xy = scattered(many)
     for what in ("template", ANNOTATION):
-        whole, points = many.sample(what), many.sample(what, xy=xy)
-        assert whole.shape == (2, 2, *many.grid_shape) and points.shape == (2, 2, len(xy))
+        whole, at_points = many.sample(what), many.sample(what, xy=xy)
+        assert whole.shape == (2, 2, *many.grid_shape) and at_points.shape == (2, 2, len(xy))
         for i, j in np.ndindex(2, 2):
             one = AtlasPlanes.at(held, plane, positions[i, j], pitches[j], -3.0)
             assert one.batch_shape == () and np.array_equal(whole[i, j], one.sample(what))
-            assert np.array_equal(points[i, j], one.sample(what, xy=xy))
+            assert np.array_equal(at_points[i, j], one.sample(what, xy=xy))
             assert np.array_equal(many.pixel_to_index()[i, j], one.pixel_to_index())
 
 
 @pytest.mark.parametrize("plane", PLANES)
 def test_points_read_what_scipy_reads_at_the_planes_own_indices(plane: Plane) -> None:
+    """A tilted plane's pixel steps are its pixel sizes long and at right angles."""
     held = atlas()
     planes = AtlasPlanes.at(held, plane, 0.21, 7.0, -4.0)
     xy = scattered(planes)
     to_index = planes.pixel_to_index()
+    steps_um = to_index[:, :2] * np.asarray(RESOLUTION_UM)[:, None]
+    assert np.allclose(steps_um.T @ steps_um, np.diag(np.square(planes.px_um)), atol=1e-6)
     index = to_index[:, 0, None] * xy[:, 0] + to_index[:, 1, None] * xy[:, 1] + to_index[:, 2, None]
     linear = map_coordinates(held.template, index, order=1, mode="constant", cval=0.0)
     assert np.allclose(planes.sample("template", xy=xy), linear, atol=1e-4)
@@ -73,43 +177,6 @@ def test_points_read_what_scipy_reads_at_the_planes_own_indices(plane: Plane) ->
         assert np.array_equal(planes.sample(what, xy=grid_xy(planes)), planes.sample(what))
     own = np.asarray(held.template) * 2.0
     assert np.allclose(planes.sample(own, xy=xy), 2.0 * planes.sample("template", xy=xy))
-
-
-@pytest.mark.parametrize("plane", PLANES)
-def test_a_flat_plane_on_the_grid_is_its_voxel_plane_as_pictures_lay_it(plane: Plane) -> None:
-    held = atlas()
-    normal = plane_axes(held, plane)[0]
-    planes = AtlasPlanes.at(held, plane, 3 * RESOLUTION_UM[normal] / 1000.0)
-    for volume, what in ((held.template, "template"), (held.annotation, ANNOTATION)):
-        voxels = np.take(volume, 3, axis=normal)
-        shown = voxels.T if shown_transposed(plane) else voxels
-        assert np.array_equal(planes.sample(what), shown)
-        assert np.array_equal(planes.sample(what, order=0), shown)
-    space = held.space
-    axes = {"ap": space.ap_axis_index, "dv": space.dv_axis_index, "ml": space.ml_axis_index}
-    across, down = axes[ACROSS[plane]], axes[DOWN[plane]]
-    coords = planes.index_grid()
-    rows, cols = coords.shape[1:]
-    assert (rows, cols) == (SHAPE[down], SHAPE[across])
-    assert np.allclose(np.diff(coords[across], axis=1), 1.0)
-    assert np.allclose(np.diff(coords[down], axis=0), 1.0)
-    assert np.allclose(np.diff(coords[across], axis=0), 0.0)
-    for row, col in ((0, 0), (rows - 1, cols - 1)):
-        assert np.allclose(planes.pixel_to_index() @ [col, row, 1.0], coords[:, row, col])
-    with pytest.raises(ValueError, match="is outside"):
-        AtlasPlanes.at(held, plane, -1.0).sample("template")
-    with pytest.raises(ValueError, match="finite"):
-        AtlasPlanes.at(held, plane, float("nan"))
-
-
-def test_the_midline_runs_down_a_coronal_and_a_horizontal_picture_with_the_nose_up() -> None:
-    held = atlas()
-    for plane in ("coronal", "horizontal"):
-        coords = AtlasPlanes.at(held, plane, 0.1).index_grid()
-        assert np.ptp(coords[held.space.ml_axis_index], axis=0).max() == 0.0, plane
-    ap = AtlasPlanes.at(held, "horizontal", 0.1).index_grid()[held.space.ap_axis_index]
-    assert ap[0, 0] < ap[-1, 0]
-    assert [shown_transposed(plane) for plane in PLANES] == [p == "sagittal" for p in PLANES]
 
 
 @pytest.mark.parametrize(("orientation", "left_is_high"), [("asr", True), ("asl", False)])
@@ -125,10 +192,9 @@ def test_the_left_hemisphere_follows_the_atlas_axes(orientation: str, left_is_hi
 
 
 def test_plane_masks_apply_sides() -> None:
-    held = AllenSlab()
-    planes = AtlasPlanes.at(held, "coronal", [0.1, 0.14, 0.18], [0.0, 4.0, -3.0], 2.0)
+    planes = AtlasPlanes.at(SLAB, "coronal", [0.1, 0.14, 0.18], [0.0, 4.0, -3.0], 2.0)
     names = ["CTX:left", "STR:right", "CTX"]
-    resolved = RegionSet.of(held, names)
+    resolved = RegionSet.of(SLAB, names)
     union = planes.mask(names)
     assert union.dtype == np.bool_ and union.shape == (3, *planes.grid_shape)
     assert np.array_equal(union, planes.mask(resolved))
