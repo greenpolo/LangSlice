@@ -12,11 +12,11 @@ from langslice.job import library_copy
 from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.opening import find
 from langslice.mcp.server import Brains, open_folder
-from langslice.runtime.machine import machine_words
+from langslice.runtime.machine import first_gpu, machine_words
 from langslice.runtime.slots import gpu_slots
 from langslice.verbs.events import MCP_TOOLS
 from langslice.verbs.handle import JobHandle
-from langslice.verbs.prompt import Brain, folder_slots, launch_text, scripting
+from langslice.verbs.prompt import Brain, folder_slots, gpu_share, launch_text, scripting
 from langslice.verbs.reference_card import write_engine_notes
 
 if TYPE_CHECKING:
@@ -77,7 +77,7 @@ def launch_prompt(
         library=library,
         python=environment.python_of(environment.env_dir(own)),
         machine=machine_words(),
-        slots=gpu_slots(),
+        slots=gpu_share(gpu_slots(), gpu=first_gpu()[0] is not None),
     )
     return launch_text(
         held, served=MCP_TOOLS, scripts=scripts, project=project, instructions=instructions

@@ -85,24 +85,19 @@ BEFORE_FITTING = (
     "clears the section's deformation."
 )
 READ_BY_EYE = (
-    "- Read depths by eye. A search scores how much a section looks like the atlas image, so it "
-    "places only sections imaged like that image: against Allen's two-photon template, 86 to "
-    "97% of two-photon sections scored best within 300 um of their true depth, but 9 to 79% of "
-    "curator-placed stained sections (DAB, DAPI) did, a whole search shifted the stack by up to "
-    "0.3 mm, and reading by eye placed them as well (December 2026 tests). Pin key sections "
-    "where structures appear, vanish or change shape, along the whole stack (the middle as well "
-    "as the ends), and place the rest by section number: an evenly cut series falls near one "
-    "line, a step about twice its neighbours' marks a missing section, and a section whose "
-    "anatomy disagrees with the line is a key section itself. The ends and the hardest sections "
-    "are where a line goes wrong."
+    "- Place the sections by eye. A search for depths or cutting angles wastes your time: on "
+    "stained tissue the best-matching depth and angles are often wrong, you will place sections "
+    "better by reading their anatomy, and a search can take hours. Pin key sections where "
+    "structures appear, vanish or change shape, along the whole stack (the middle as well as "
+    "the ends), and place the rest by section number: an evenly cut series falls near one line, "
+    "a step about twice its neighbours' marks a missing section, and a section whose anatomy "
+    "disagrees with the line is a key section itself. The ends and the hardest sections are "
+    "where a line goes wrong."
 )
 ANGLES_BY_EYE = (
     "- Read the cutting angles from the anatomy too: a tilted section meets different depths in "
-    "different parts (top against bottom for pitch, left against right for yaw). On stained "
-    "sections a 3-degree tilt moved a search's score an eighth as much as on two-photon "
-    "sections, and some scored the tilt above the true angles (December 2026 tests): keep no "
-    "searched angle the pictures do not show. With one hemisphere in view, yaw trades against "
-    "depth."
+    "different parts (top against bottom for pitch, left against right for yaw). With one "
+    "hemisphere in view, yaw trades against depth."
 )
 TURNED = (
     "- Find a turned or mirrored section beside a neighbour already right: comparing with "
@@ -254,11 +249,20 @@ SCRIPT_WAIT = (
 )
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service the machine's agents "
-    "share, up to {slots} fits on the GPU at once: one call over many sections costs less than "
-    "many calls. Wrap torch work of your own in `with langslice.gpu_turn(device):`. Elastix "
+    "share{slots}: one call over many sections costs less than many calls. Wrap torch work of "
+    "your own in `with langslice.gpu_turn(device):`. Elastix "
     "runs on the CPU and is quick; FireANTs and SPOmiAlign run on torch and take many times "
     "longer without a GPU."
 )
+GPU_SHARE = ", up to {count} {fits} on the GPU at once"
+
+
+def gpu_share(slots: int, *, gpu: bool) -> str:
+    """The clause of :data:`SCRIPT_MACHINE` on the service's GPU slots: none without a GPU,
+    where a fit takes no slot."""
+    return GPU_SHARE.format(count=slots, fits="fit" if slots == 1 else "fits") if gpu else ""
+
+
 SCRIPT_FILES = (
     "- Keep your scripts in `{scripts}` and your other files in `{scratch}`; `{card}` describes "
     "the job folder's files."

@@ -85,7 +85,7 @@ COMMANDS: dict[str, Command] = {
         "nothing to the job.",
     ),
     "put_back": Command(
-        "put_back SNAPSHOT SECTION [SECTION ...]",
+        "put-back SNAPSHOT SECTION [SECTION ...]",
         "Put those sections back as SNAPSHOT held them, as one write.",
     ),
 }

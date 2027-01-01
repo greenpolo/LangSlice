@@ -22,14 +22,16 @@ its own. A failed section is in `.failed` with its refusal, which says why.
   shape, channels last for several) or an `Image` in atlas micrometres. Anything else a fit
   should compare (an edge channel, intensities brought to 0..1, a coarser grid) is an image or
   array you make and give here.
-- *initial_transform*: None (the section's placement), a `Transform`, a registration holding a
-  transform (`section.transform_from(matrix)`), or `"current"` (placement and deformation).
+- *initial_transform*: None (the section's placement), a `Transform` (`langslice.AffineTransform`),
+  a registration holding a transform (`section.transform_from(matrix)`), or `"current"`
+  (placement and deformation).
 - *fixed_mask*: a fixed image grid array (bool, or weights in 0..1) or an `Image`;
   *moving_mask*: a bool array on the section's native plane (`section.plane.mask(regions)`) or
   an `Image`. No mask by default.
-- *damage*: the section's marked damage (`mark_damage`), widened by `damage_margin_um(section)`,
-  is left out of the moving side: the method's moving mask is *moving_mask* (every pixel without
-  one) times 0 there. False compares the marked regions too.
+- *damage*: the section's marked damage (`mark_damage`), widened by
+  `langslice.job.masks.damage_margin_um(section)`, is left out of the moving side: the method's
+  moving mask is *moving_mask* (every pixel without one) times 0 there. False compares the marked
+  regions too.
 - *metric*, *weights*: as the method takes them, one entry per channel for a sequence.
 
 A section fails when its inputs cannot be made, the method fails, or its result cannot be
