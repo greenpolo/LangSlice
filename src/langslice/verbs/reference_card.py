@@ -129,7 +129,7 @@ frames). Coordinates are BrainGlobe atlas micrometres in
 the atlas's own axis order (its orientation string; packaged atlases are `asr`: 0 anterior to
 posterior, 1 superior to inferior, 2 right to left), voxel i's centre at i * resolution. Pixels
 are (row, col) in arrays and in `registration.json`, centres at integers; the library's points
-(`transform_points`, landmarks) are [x, y], x the column. Section positions in
+(`transform_points`, `landmark_warp`) are [x, y], x the column. Section positions in
 `section.json` and the verbs are millimetres along the slicing axis.
 
 The MCP serves {served}; every tool is also a method of `job` in a script

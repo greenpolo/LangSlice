@@ -7,8 +7,6 @@ TOOL_LABELS: dict[str, str] = {
     "status": "Check registration progress",
     "review_comments": "Read review comments",
     "mark_damage": "Mark damaged or missing tissue",
-    "set_landmarks": "Match landmarks to the atlas",
-    "landmark_triangulation": "Warp a section using landmarks",
     "submit": "Finish the run",
     "export_maps": "Export coordinate maps",
 }
@@ -17,6 +15,8 @@ OLD_TOOL_LABELS: dict[str, str] = {
     "make_image": "Adjust contrast or mix image channels",
     "machine": "Check system resources",
     "zoom": "Zoom in on a section",
+    "set_landmarks": "Match landmarks to the atlas",
+    "landmark_triangulation": "Warp a section using landmarks",
 }
 """Names of tools a run no longer has, for the calls of older runs' logs."""
 

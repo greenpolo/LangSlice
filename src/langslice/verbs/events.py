@@ -19,15 +19,11 @@ ToolName = Literal[
     "status",
     "review_comments",
     "mark_damage",
-    "set_landmarks",
-    "landmark_triangulation",
     "submit",
     "export_maps",
 ]
 TOOL_NAMES: tuple[ToolName, ...] = get_args(ToolName)
-WRITING_TOOLS: frozenset[str] = frozenset(
-    {"mark_damage", "set_landmarks", "landmark_triangulation", "submit"}
-)
+WRITING_TOOLS: frozenset[str] = frozenset({"mark_damage", "submit"})
 """The tools that write the job, each inside one write block."""
 LONG_TOOLS: frozenset[str] = frozenset({"export_maps"})
 """The tools that hold no block: each enters one only to apply."""

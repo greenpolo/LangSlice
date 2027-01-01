@@ -265,7 +265,7 @@ def agent_row(row: StatusRow) -> dict[str, JsonValue]:
     """A status row as the agent reads it: what is not a default, each transform and
     deformation by kind only (the overlay shows whether it sits right)."""
     angles, transform = row["cutting_angles_deg"], row["transform"]
-    deformation, landmarks = row["deformation"], row["landmarks"]
+    deformation = row["deformation"]
     regions: list[JsonValue] = list(row["damaged_regions"])
     shown: dict[str, JsonValue] = {
         "id": row["id"],
@@ -280,9 +280,6 @@ def agent_row(row: StatusRow) -> dict[str, JsonValue]:
         "damage_by_user": row["damage_by_user"] or None,
         "transform": None if transform is None else transform.get("kind") or None,
         "deformation": None if deformation is None else deformation["method"],
-        "landmarks": None
-        if landmarks is None
-        else {"total": landmarks["total"], "stale": landmarks["stale"]},
     }
     return {key: value for key, value in shown.items() if value is not None}
 

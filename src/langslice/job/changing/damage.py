@@ -6,11 +6,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from langslice.core.atlas.regions import has_sides
+from langslice.core.atlas.regions import HEMISPHERES, has_sides, split_side
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusedError
-from langslice.core.sections.damage import checked_entries, damage_picture, side_pair_refusal
+from langslice.core.sections.damage import (
+    checked_entries,
+    damage_picture,
+    hemispheres_shown,
+    side_pair_refusal,
+)
 from langslice.core.stack.stack import named_section
 
 if TYPE_CHECKING:
@@ -20,10 +25,13 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class DamageRegions:
-    """What :func:`mark_damage` did to one section."""
+    """What :func:`mark_damage` did to one section; ``shown_as`` the half of the section's
+    picture each mark on one of the animal's hemispheres lies on now (``"CTX:left"`` to
+    ``"shown_right"``); a mark that names a half of the picture has no entry."""
 
     id: str
     regions: list[str] = field(default_factory=list)
+    shown_as: dict[str, str] = field(default_factory=dict[str, str])
     note: str = ""
     damaged: bool = False
     by_user: bool = False
@@ -63,6 +71,14 @@ def mark_damage(
         if written:
             record.damaged_regions, record.damage_note = list(after[0]), after[1]
             job.commit()
+    halves = (
+        hemispheres_shown(state, workspace, record) if has_sides(record.damaged_regions) else {}
+    )
+    shown_as: dict[str, str] = {}
+    for entry in record.damaged_regions:
+        side = split_side(entry)[1]
+        if side in HEMISPHERES and side in halves:
+            shown_as[entry] = halves[side]
     drawn: list[Picture] = []
     failed: str | None = None
     if record.damaged_regions:
@@ -79,6 +95,7 @@ def mark_damage(
     return DamageRegions(
         id=record.id,
         regions=list(record.damaged_regions),
+        shown_as=shown_as,
         note=record.damage_note,
         damaged=record.damaged,
         by_user=by_user,

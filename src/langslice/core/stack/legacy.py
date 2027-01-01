@@ -1,5 +1,5 @@
-"""The one-time reader of older saves: 0.3's ``state.json`` (format 10), files of format 11,
-review snapshots without a format, 0.3's records (format 3, ``warp.ome.zarr``) and transforms
+"""The one-time reader of older saves: 0.3's ``state.json`` (format 10), files of formats 11
+and 12 (12's landmark pairs dropped), review snapshots without a format, 0.3's records (format 3, ``warp.ome.zarr``) and transforms
 held as six numbers, read into today's form (keys it lacks dropped) and never written back in
 their own."""
 
@@ -32,11 +32,12 @@ if TYPE_CHECKING:
 
 OLD_STATE_VERSION = 10
 OLD_STACK_VERSION = 11
+PAIRS_STACK_VERSION = 12
+"""The last format whose sections held landmark pairs and landmark warp facts, read without them."""
 OLD_RECORD_VERSION = 3
 ANGLES_KEY = "cutting_angles_deg"
 STEP_FACTS = ("method", "start", "note", "trace", "settings", "include", "exclude")
 STEP_NAMES = {"fit_section": "section_image", "fit_atlas": "atlas_image"}
-PLANE_DEFAULTS = {"atlas": "", "plane": "coronal", "position_mm": 0.0, "angles": [0.0, 0.0]}
 OUTSIZED_NUMBERS = ("max_mm", "median_mm", "max_limit_mm", "median_limit_mm")
 OLD_STORE = "warp.ome.zarr"
 OLD_FIELDS = {
@@ -55,7 +56,7 @@ def _object(value: object) -> Row:
 
 
 def whole_stack(data: Mapping[str, Any], job_folder: Path | None) -> dict[str, JsonValue]:
-    """An older stack (its sections in ``slices``) as format 12's JSON: angles written once on
+    """An older stack (its sections in ``slices``) as format 13's JSON: angles written once on
     the stack go onto each section; *job_folder* is where its records are (None: name only a
     deformation's own)."""
     shared = data.get(ANGLES_KEY)
@@ -66,36 +67,13 @@ def whole_stack(data: Mapping[str, Any], job_folder: Path | None) -> dict[str, J
             row[ANGLES_KEY] = shared
         if row.get("deformation"):
             row["deformation"] = _deformation(_object(row["deformation"]), job_folder)
-        pairs = _object(row.get("landmarks")).get("pairs")
-        if pairs:
-            row["landmarks"] = {**row["landmarks"], "pairs": [_pair(_object(p)) for p in pairs]}
-        else:
-            row.pop("landmarks", None)
+        row.pop("landmarks", None)
         row["images"] = {
             name: {**_object(entry), "source": _image_source(_object(_object(entry).get("source")))}
             for name, entry in _object(row.get("images")).items()
         }
         rows.append(row)
     return Stack.model_validate({**data, "slices": rows}, extra="ignore").to_json()
-
-
-def _pair(pair: Mapping[str, Any]) -> Row:
-    plane = {k: v for k, v in _object(pair.get("plane")).items() if v is not None}
-    ends = {end: _end(_object(pair.get(end))) for end in ("atlas", "section")}
-    return {**pair, "plane": {**PLANE_DEFAULTS, **plane}, **ends}
-
-
-def _end(end: Mapping[str, Any]) -> Row:
-    """An endpoint as ``{picture, x, y}``, or the coordinates an older endpoint of picture 0
-    held in its ``geometry``."""
-    if "pixel_xy" not in end:
-        return dict(end)
-    geometry = _object(end.get("geometry"))
-    given = {k: geometry[k] for k in ("file_px", "atlas_um", "off_plane_um") if k in geometry}
-    if end.get("picture") or not given:
-        x, y = end["pixel_xy"]
-        return {"picture": end.get("picture", 0), "x": x, "y": y}
-    return given
 
 
 def _image_source(source: Mapping[str, Any]) -> Row:
@@ -109,7 +87,7 @@ def _image_source(source: Mapping[str, Any]) -> Row:
 
 
 def _step(given: Mapping[str, Any]) -> Row:
-    """A step as format 12 holds it: an older native fit's own keys become its settings."""
+    """A step as format 13 holds it: an older native fit's own keys become its settings."""
     settings = dict(_object(given.get("settings")))
     if not isinstance(given.get("settings"), Mapping):
         settings = {STEP_NAMES.get(k, k): v for k, v in given.items() if k not in STEP_FACTS}
@@ -138,21 +116,7 @@ def _deformation(given: Mapping[str, Any], job_folder: Path | None) -> Row:
             "fold_fraction": float(summary.get("fold_fraction") or 0.0),
             "flags": [flag.to_json() for flag in _flags(summary.get("flags"))],
         }
-    warp = _object(given.get("landmark")) or {
-        name.removeprefix("landmark_"): value
-        for name, value in given.items()
-        if name.startswith("landmark_")
-    }
-    held.pop("landmark", None)
-    if warp.get("revision"):
-        folds = _object(warp.get("folds"))
-        triangles = [
-            [str(i) for i in tri if not str(i).startswith("~")]
-            for tri in folds.get("triangles") or ()
-        ]
-        fold = {"area_fraction": folds.get("area_fraction", 0.0), "triangles": triangles}
-        held["landmark"] = {"revision": warp["revision"], "folds": fold if triangles else None}
-    return held
+    return {name: value for name, value in held.items() if not name.startswith("landmark")}
 
 
 def _record_chain(given: Mapping[str, Any], job_folder: Path | None) -> list[str]:

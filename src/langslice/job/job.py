@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import json
 import logging
 import os
 import threading
@@ -12,10 +11,6 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel
-
-from langslice.core.jsonable import to_jsonable
-from langslice.core.refusal import RefusedError
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
 from langslice.core.stack import legacy, record_store
@@ -65,16 +60,6 @@ def _files(folder: str | os.PathLike[str], workspace: Workspace) -> StackFiles:
     layout = JobLayout(Path(folder).absolute(), Path(workspace.image_folder).absolute())
     check_owner(layout)
     return StackFiles(layout, functools.partial(legacy.anchored, workspace=workspace))
-
-
-def _finite(value: object) -> bool:
-    """Whether every number in *value* (a number, an array, a model or a container) is finite."""
-    held: object = value.model_dump() if isinstance(value, BaseModel) else value
-    try:
-        json.dumps(to_jsonable(held), allow_nan=False)
-    except ValueError:
-        return False
-    return True
 
 
 class _Here(threading.local):
@@ -209,23 +194,6 @@ class Job:
             self._saved_records = held_records(fresh)
         logger.info("Reread %s: another process saved it", self.layout.folder)
         return True
-
-    def set_section(self, section_id: str, **fields: object) -> bool:
-        """Set *fields* on section *section_id* in one write (refused when not finite); whether
-        anything changed."""
-        bad = [name for name, value in fields.items() if not _finite(value)]
-        if bad:
-            raise RefusedError(f"{section_id}: {', '.join(bad)} hold a non-finite number")
-        with self.writing():
-            record = self.state.by_id(section_id)
-            if record is None:
-                raise RefusedError(f"No section {section_id}")
-            changed = [name for name, value in fields.items() if getattr(record, name) != value]
-            for name in changed:
-                setattr(record, name, fields[name])
-            if changed:
-                self.commit()
-            return bool(changed)
 
     def commit(self) -> None:
         """Save the changed state as the outermost write block ends (now, outside one)."""
