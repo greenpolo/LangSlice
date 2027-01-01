@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 
 def _openblas_on_one_thread() -> None:
@@ -79,7 +79,7 @@ LIBRARY: dict[str, str] = {
 """The names ``langslice.<name>`` loads on first use, each with its module."""
 
 
-def __getattr__(name: str) -> Any:
+def __getattr__(name: str) -> object:
     import importlib
 
     if name == "engines":

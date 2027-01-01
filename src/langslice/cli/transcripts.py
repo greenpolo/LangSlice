@@ -9,7 +9,9 @@ import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
+
+from pydantic import TypeAdapter
 
 _UNQUOTED = r"[^\s\"';|&]+" if sys.platform == "win32" else r"[^\s\"'\\;|&]+"
 FOLDER_PATTERNS = (
@@ -21,14 +23,16 @@ START_JOB = re.compile(r"(?:^|__)start_job$")
 INLINE_DATA_CHARS = 4096
 _BASE64 = re.compile(r"[A-Za-z0-9+/=\s]+")
 HOOK_FAILURES = (AttributeError, LookupError, OSError, TypeError, ValueError)
+HOOK: TypeAdapter[dict[str, object]] = TypeAdapter(dict[str, object])
 
 
-def add_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    p = subparsers.add_parser(
-        "session-end",
-        help="Copy a coding agent's transcript into the job folders it worked on "
-        "(the hook the harness plugins run; reads the hook's JSON on stdin)",
-    )
+HELP = (
+    "Copy a coding agent's transcript into the job folders it worked on (the hook the harness "
+    "plugins run; reads the hook's JSON on stdin)"
+)
+
+
+def add_parser(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--harness",
         required=True,
@@ -39,7 +43,7 @@ def add_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) 
 
 def run(args: argparse.Namespace) -> None:
     try:
-        hook = json.loads(sys.stdin.read() or "{}")
+        hook = HOOK.validate_json(sys.stdin.read() or "{}")
         for folder in session_end(hook, args.harness):
             print(f"langslice: transcript copied to {folder}", file=sys.stderr)
     except HOOK_FAILURES as exc:
@@ -47,7 +51,7 @@ def run(args: argparse.Namespace) -> None:
     print("{}")
 
 
-def session_end(hook: dict[str, Any], harness: str) -> list[Path]:
+def session_end(hook: dict[str, object], harness: str) -> list[Path]:
     """Copy the hook's transcript, inline image data cut, into each job folder it names."""
     from langslice.job.folder.layout import JobLayout
 
@@ -73,7 +77,7 @@ def session_end(hook: dict[str, Any], harness: str) -> list[Path]:
     return copies
 
 
-def transcript_path(hook: dict[str, Any]) -> Path | None:
+def transcript_path(hook: dict[str, object]) -> Path | None:
     """The transcript of the agent whose session ended."""
     named = hook.get("agent_transcript_path") or hook.get("transcriptPath")
     if named:
@@ -140,12 +144,12 @@ def job_folders(records: list[object], cwd: Path) -> list[Path]:
     return found
 
 
-def slim(value: Any) -> Any:
+def slim(value: object) -> object:
     """*value* with every long base64 string replaced by ``<N bytes of inline data>``."""
     if isinstance(value, dict):
-        return {key: slim(item) for key, item in cast("dict[str, Any]", value).items()}
+        return {key: slim(item) for key, item in cast("dict[str, object]", value).items()}
     if isinstance(value, list):
-        return [slim(item) for item in cast("list[Any]", value)]
+        return [slim(item) for item in cast("list[object]", value)]
     if (
         isinstance(value, str)
         and len(value) > INLINE_DATA_CHARS

@@ -5,19 +5,17 @@ from __future__ import annotations
 
 import contextlib
 import faulthandler
-import functools
 import logging
 import os
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Generic, Literal, Self, TypeVar
 
 from pydantic import ConfigDict, JsonValue, with_config
-from typing_extensions import TypedDict
+from typing_extensions import TypedDict, Unpack
 
-from langslice.core.atlas.ontology import OVERLAY_DEPTH
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.requests import DEFAULT_EDGE_PX, clamp_resolution
@@ -29,6 +27,7 @@ from langslice.job.changing.damage import DamageRegions
 from langslice.job.folder.events import Door
 from langslice.job.folder.layout import job_folder_for, locate_job_folder
 from langslice.job.folder.opening import context, find, read_spec
+from langslice.job.imports.placements import ImportReport
 from langslice.job.job import Job
 from langslice.job.looking.look import LookMode, NotShown
 from langslice.job.pictures import Pictures
@@ -36,7 +35,7 @@ from langslice.job.registration import Registration
 from langslice.job.run import Run
 from langslice.job.script_run import log_script_start
 from langslice.job.section import Reach, Section
-from langslice.job.settings.spec import JobSpec
+from langslice.job.settings.spec import JobSpec, SpecSettings
 from langslice.job.submit import Submitted
 from langslice.job.writes import WriteResult, Writes
 from langslice.verbs.events import ToolCall, ToolName, tool_call
@@ -52,20 +51,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 OPEN_MAX_VIEW_EDGE = 1 << 15
-DEFAULT_ATLAS_OPACITY = 0.5
 Warp = Literal["applied", "none"]
-LOOK_DEFAULTS: dict[str, JsonValue] = {
-    "positions_mm": [],
-    "images": [],
-    "atlas_layers": [],
-    "atlas_opacity": DEFAULT_ATLAS_OPACITY,
-    "warp": "applied",
-    "depth": OVERLAY_DEPTH,
-    "cutting_angles": None,
-    "zoom": [],
-    "region": "",
-}
-"""``look``'s arguments left at these are not passed on: a mode refuses one it does not take."""
 SectionName = str | Section
 T = TypeVar("T")
 
@@ -76,6 +62,20 @@ class CuttingAngles(TypedDict, total=False):
 
     pitch_deg: float
     yaw_deg: float
+
+
+class LookOptions(TypedDict, total=False):
+    """``look``'s options (``help(JobHandle.look)``); one left out is the mode's default."""
+
+    positions_mm: Sequence[float]
+    images: Sequence[str]
+    atlas_layers: Sequence[str]
+    atlas_opacity: float
+    warp: Warp
+    depth: int
+    cutting_angles: CuttingAngles
+    zoom: Sequence[float]
+    region: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -135,13 +135,11 @@ class MapsExported:
     cells_skipped: tuple[Skipped, ...] = ()
 
 
-@functools.cache
 def tell_crashes() -> None:
-    """Once, have a crash in native code write where the script was to standard error."""
-    if faulthandler.is_enabled():
-        return
-    with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
-        faulthandler.enable()
+    """Have a crash in native code write where the script was to standard error."""
+    if not faulthandler.is_enabled():
+        with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
+            faulthandler.enable()
 
 
 def _name(section: SectionName) -> str:
@@ -162,7 +160,7 @@ class JobHandle:
         *,
         door: Door = "library",
         max_view_edge: int = OPEN_MAX_VIEW_EDGE,
-        imported: dict[str, Any] | None = None,
+        imported: ImportReport | None = None,
     ) -> None:
         self.job = job
         self.door: Door = door
@@ -250,109 +248,86 @@ class JobHandle:
         self,
         mode: LookMode,
         sections: Sequence[SectionName] = (),
-        positions_mm: Sequence[float] = (),
-        images: Sequence[str] = (),
-        atlas_layers: Sequence[str] = (),
-        atlas_opacity: float = DEFAULT_ATLAS_OPACITY,
-        warp: Warp = "applied",
+        *,
         resolution: int = 0,
-        depth: int = OVERLAY_DEPTH,
-        cutting_angles: CuttingAngles | None = None,
-        zoom: Sequence[float] = (),
-        region: str = "",
+        **options: Unpack[LookOptions],
     ) -> LookReply:
-        """Draw pictures of sections and/or the atlas. Writes nothing.
-
-        Captions state positions, angles, scale, and section image; pictures are numbered for
-        job.set_landmarks.
+        """Draw pictures of sections or the atlas. Writes nothing. A caption states position,
+        angles, scale and image; job.set_landmarks names a picture by its number.
 
         Args:
-          mode: "section" (oriented whole image), "atlas" (at positions_mm, or named sections'
-            planes), "overlay" (registered section + atlas_layers), "planes" (one section beside
-            the atlas at each of positions_mm, all at one scale, to choose its depth and angles).
-          sections: Filenames (extension optional; empty=all).
-          positions_mm: Atlas mm along slicing axis ("atlas"/"planes", <=15 for planes).
-          images: Image name (gray), or <=6 raw channels (colour); empty="preprocessed".
-          atlas_layers: Atlas images and/or "borders"; empty="borders" (overlay) or "template"
+          mode: "section" (the oriented image), "atlas" (at positions_mm, or at the named
+            sections' planes), "overlay" (the registered section under atlas_layers), "planes"
+            (one section beside the atlas at each of positions_mm, at one scale, to choose its
+            depth and angles).
+          sections: Filenames, extension optional (empty: all).
+          positions_mm: Atlas mm along the slicing axis ("atlas"; "planes", at most 15).
+          images: One image name (gray) or up to 6 raw channels (colour); default
+            "preprocessed".
+          atlas_layers: Atlas images and/or "borders"; default "borders" (overlay), "template"
             (atlas).
-          atlas_opacity: 0-1 atlas opacity in "overlay".
-          warp: "applied" (with deformation) or "none" (linear only).
-          resolution: Long edge px (0=default).
-          depth: Atlas ontology depth for "borders" (0=root; larger=finer).
-          cutting_angles: Preview tilt for "atlas" with positions_mm, or "planes" (omitted key
-            keeps stack's or the section's).
-          zoom: [x0, y0, x1, y1] in pixels of this look's picture unzoomed (same mode, section
-            or position and resolution), from its top-left: that box drawn again at more detail,
-            from the image file where it can be. One section (atlas: one position). Zoom or
-            region.
-          region: Atlas acronym/id on one overlay (descendants included; "X:left"/"X:right" =
-            one hemisphere of the animal; "X:shown_left"/"X:shown_right" or "X:shown_top"/
-            "X:shown_bottom" = that half as the picture shows it): its whole extent, only its
-            border drawn.
+          atlas_opacity: 0-1, in "overlay".
+          warp: "applied" (with the deformation) or "none" (linear only).
+          resolution: Long edge px (0: default).
+          depth: Ontology depth of "borders" (0 root; larger finer).
+          cutting_angles: {pitch_deg, yaw_deg} to preview, in "atlas" at positions_mm or
+            "planes"; a key left out keeps the stack's or the section's.
+          zoom: [x0, y0, x1, y1] px from the top-left of this look's unzoomed picture (same
+            mode, section or position and resolution), drawn again in more detail, from the
+            image file where it can be. One section (atlas: one position).
+          region: Atlas acronym or id on one overlay, descendants included ("X:left"/"X:right":
+            one hemisphere of the animal; "X:shown_left"/"X:shown_right"/"X:shown_top"/
+            "X:shown_bottom": that half as the picture shows it), drawn whole with only its
+            border. Not with zoom.
 
-        Returns: The pictures drawn: in a script all of them; over MCP up to 4, the rest in
-          not_shown.
+        Returns: The pictures: all in a script; over MCP 4, the rest in not_shown.
         """
         from langslice.job.looking.look import look_pictures, look_requests
 
         names = [_name(section) for section in sections]
-        given: dict[str, JsonValue] = {
-            "positions_mm": [float(value) for value in positions_mm],
-            "images": [str(name) for name in images],
-            "atlas_layers": [str(name) for name in atlas_layers],
-            "atlas_opacity": atlas_opacity,
-            "warp": warp,
-            "depth": depth,
-            "cutting_angles": cast("dict[str, JsonValue] | None", cutting_angles),
-            "zoom": [float(value) for value in zoom],
-            "region": region.strip(),
-        }
-        logged = {"mode": mode, "sections": list(names), **given, "resolution": resolution}
         every = not names and mode != "atlas"
+        logged = {"mode": mode, "sections": names, "resolution": resolution, **options}
         with self._call("look", self._every() if every else names, logged) as call:
             edge, note = self._edge(resolution)
             fields: dict[str, object] = {
-                key: value
-                for key, value in given.items()
-                if value != LOOK_DEFAULTS[key] and key != "cutting_angles"
+                key: value for key, value in options.items() if key != "cutting_angles"
             }
-            if cutting_angles:
+            if angles := options.get("cutting_angles"):
                 pitch, yaw = self.job.state.view_angles
                 try:
-                    pitch = float(cutting_angles.get("pitch_deg", pitch))
-                    yaw = float(cutting_angles.get("yaw_deg", yaw))
+                    pitch = float(angles.get("pitch_deg", pitch))
+                    yaw = float(angles.get("yaw_deg", yaw))
                 except (TypeError, ValueError):
                     raise RefusedError(
                         "cutting_angles takes numbers pitch_deg and yaw_deg."
                     ) from None
                 fields["cutting_angles"] = (pitch, yaw)
             requests = look_requests(self.job, mode, names, {**fields, "long_edge": edge})
+            zoom = [float(value) for value in options.get("zoom", ())]
+            region = options.get("region", "").strip()
+            positions: list[JsonValue] = [float(v) for v in options.get("positions_mm", ())]
             recipe: dict[str, JsonValue] = {"mode": mode, "sections": list(names)}
-            recipe |= {key: given[key] for key in ("positions_mm", "zoom", "region") if given[key]}
+            given: dict[str, JsonValue] = {
+                "positions_mm": positions,
+                "zoom": list[JsonValue](zoom),
+                "region": region,
+            }
+            recipe |= {key: value for key, value in given.items() if value}
             looked = look_pictures(
-                self.job,
-                self.workspace,
-                requests,
-                recipe,
-                zoom=[float(value) for value in zoom],
-                region=region.strip(),
+                self.job, self.workspace, requests, recipe, zoom=zoom, region=region
             )
-            pictures = tuple(looked.pictures)
-            call.shown(pictures)
+            call.shown(looked.pictures)
             return LookReply(
-                pictures=pictures,
+                pictures=tuple(looked.pictures),
                 not_shown=tuple(looked.not_shown),
                 render_failed=tuple(looked.failed),
                 resolution_note=note,
             )
 
     def status(self) -> StatusReply:
-        """Return stack state (sections, transforms, deformations, damage, raw channels,
-        angles). Writes nothing.
-
-        A section's id is its filename, the same in status, look and job.submit. While nothing
-        is placed, the reply says so in one line instead of listing every row.
-        """
+        """Return the stack as it stands: each section's position, transform, deformation and
+        damage, the cutting angles and the raw channels. Writes nothing. A section's id is its
+        filename, in every tool."""
         from langslice.core.stack.stack import break_ids
         from langslice.core.stack.status import stack_angles_entry, status_rows
         from langslice.verbs.prompt import raw_channels
@@ -367,52 +342,46 @@ class JobHandle:
             )
 
     def review_comments(self) -> ReviewReply:
-        """Read human review comments left in the LangSlice window. Writes nothing.
-
-        Comments stay "open" until the section changes ("revised"). Returns overlays with yellow
-        numbered boxes for open comments (plus box_px, look's zoom box on that overlay).
-        """
+        """Read the comments a person left in the LangSlice window. Writes nothing. A comment is
+        "open" until its section changes ("revised"); each section with open comments comes as
+        an overlay with yellow numbered boxes (``box_px``: look's zoom box on it)."""
         from langslice.job.looking.review import review_pictures
 
         with self._call("review_comments", [], {}) as call:
             reviewed = review_pictures(self.job, self.workspace)
-            pictures = tuple(reviewed.pictures)
-            call.shown(pictures)
+            call.shown(reviewed.pictures)
             return ReviewReply(
                 open=sum(1 for row in reviewed.rows if row.state == "open"),
                 comments=tuple(reviewed.rows),
-                pictures=pictures,
+                pictures=tuple(reviewed.pictures),
                 not_shown=tuple(reviewed.not_shown),
             )
 
     def mark_damage(
         self, section: SectionName, regions: Sequence[str], note: str = "", resolution: int = 0
     ) -> DamageRegions:
-        """Mark atlas regions missing or folded over other tissue. Every fit leaves marked
-        regions out (deepslice leaves the section out of its vote); register takes damage=False
-        to compare them. A fit of your own takes the same marks as
-        langslice.damage_mask(section, planes), on any plane.
-
-        Marks move with registration and take effect on the next fit (leaving current transform
-        and deformation unchanged). Mark only large missing or folded regions (never fitted);
-        not small tears, holes, low contrast, or intact shifted tissue (use landmarks for
-        displaced pieces). One write.
+        """Mark atlas regions the section lost, or that folded over other tissue. One write;
+        the transform and deformation stay. Every later fit leaves marked regions out
+        (``register(damage=False)`` keeps them; deepslice leaves the section out of its vote),
+        and ``langslice.damage_mask(section, planes)`` gives the marks to a fit of your own.
+        Mark only large lost or folded regions, never small tears, holes, low contrast or intact
+        tissue that moved (landmarks move that).
 
         Args:
           section: Filename.
-          regions: Acronyms/names/ids (descendants included; "X:left"/"X:right" = one
-            hemisphere of the animal, on either side of the picture as the placement turns it;
-            "X:shown_left"/"X:shown_right" or "X:shown_top"/"X:shown_bottom" = that half as the
-            section's picture shows it). Replaces marks; empty clears.
-          note: Damage note (user note stays first).
-          resolution: Long edge px (0=default).
+          regions: Acronyms, names or ids, descendants included ("X:left"/"X:right": one
+            hemisphere of the animal, wherever the placement turns it; "X:shown_left"/
+            "X:shown_right"/"X:shown_top"/"X:shown_bottom": that half as the section's picture
+            shows it). Replaces the marks; empty clears them.
+          note: Damage note (a person's note stays first).
+          resolution: Long edge px (0: default).
 
-        Returns: What was marked, with a side-by-side shaded section and atlas preview.
+        Returns: What was marked, with the section and the atlas side by side, marks shaded.
         """
         from langslice.job.changing.damage import mark_damage
 
         name = _name(section)
-        arguments: dict[str, object] = {
+        arguments = {
             "section": name,
             "regions": list(regions),
             "note": note,
@@ -421,12 +390,7 @@ class JobHandle:
         with self._call("mark_damage", [name], arguments) as call:
             edge, _note = self._edge(resolution)
             done = mark_damage(
-                self.job,
-                self.workspace,
-                name,
-                list(regions),
-                note,
-                picture_edge=edge or DEFAULT_EDGE_PX,
+                self.job, self.workspace, name, regions, note, picture_edge=edge or DEFAULT_EDGE_PX
             )
             caption = (
                 f"{done.id}: marked damage regions {', '.join(done.regions)} shaded on the "
@@ -440,47 +404,41 @@ class JobHandle:
     def set_landmarks(
         self,
         section: SectionName,
-        pairs: Sequence[Mapping[str, Mapping[str, Any]]] = (),
+        pairs: Sequence[Mapping[str, Mapping[str, object]]] = (),
         delete: Sequence[str] = (),
+        *,
         view: bool = True,
         resolution: int = 0,
     ) -> Shown[LandmarksEdited]:
-        """Set a section's corresponding landmark pairs: *pairs* is its whole list and replaces
-        the pairs it had. Does not apply a warp.
+        """Set a section's landmark pairs, each an atlas endpoint and the section endpoint that
+        belongs on it: *pairs* is the whole list, ids L1, L2, ... in its order. Applies no warp
+        (landmark_triangulation does). One write; neither pairs nor delete lists the pairs.
 
-        Rules: at most 4 pairs with view=true; landmark_triangulation needs at least 3 pairs; an
-        atlas endpoint must lie inside the atlas outline (not on blank ground) and a section
-        endpoint on the section's tissue, both read on the picture they are drawn on. The pairs
-        take the ids L1, L2, ... in list order, and the reply lists them all.
-
-        Endpoints are x,y px from the named picture's top-left (including panel offsets; no
-        fractions), a zoom's in its own pixels. Or give coordinates instead of a picture: a
-        section endpoint {"file_px": [x, y]} (image file pixels), an atlas endpoint
-        {"atlas_um": [x, y, z]} (projected onto the section's plane; the reply gives
-        off_plane_um). Warped overlay points map back to the section. Refuses
-        gutter/out-of-image/off-atlas points (off-atlas refusal gives nearest valid point).
-        Atlas-only pictures require look(mode="atlas", sections=[section]). Plane changes flag
-        atlas endpoints stale. Equal endpoints on an overlay anchor tissue in place. Omit both
-        pairs and delete to list current pairs without writing. One write; run
-        landmark_triangulation to apply.
+        An endpoint is {"picture": n, "x": x, "y": y}, whole pixels from the top-left of a
+        picture look drew (panel offsets included; a zoom in its own pixels; a warped overlay
+        maps back to the section), or a section endpoint {"file_px": [x, y]} on the image file,
+        or an atlas endpoint {"atlas_um": [x, y, z]}, projected onto the section's plane
+        (off_plane_um says how far). An atlas endpoint lies inside the atlas outline, a section
+        endpoint on the section's image; an atlas picture is look(mode="atlas",
+        sections=[section]). Equal endpoints on an overlay anchor that tissue. A plane change
+        leaves the pairs stale.
 
         Args:
           section: Filename.
-          pairs: Every pair of the section, each its atlas and section endpoints
-            ({"atlas": {"picture": n, "x": x, "y": y}, "section": {...}}). Max 4 with view=true.
-          delete: ["all"] to clear the pairs.
-          view: Show atlas template / preprocessed crops per edited pair.
-          resolution: Long edge px (0=default).
+          pairs: Every pair of the section: {"atlas": endpoint, "section": endpoint}; at most
+            4 with view.
+          delete: ["all"] clears the pairs.
+          view: Return the atlas template and section crops of each pair.
+          resolution: Long edge px (0: default).
         """
         from langslice.core.pictures.landmarks import pair_picture
         from langslice.job.landmarks import MAX_PAIR_PICTURES
         from langslice.job.landmarks import set_landmarks as edited_landmarks
 
         name = _name(section)
-        given: list[dict[str, Any]] = [dict(pair) for pair in pairs]
         arguments: dict[str, object] = {
             "section": name,
-            "pairs": given,
+            "pairs": [dict(pair) for pair in pairs],
             "delete": list(delete),
             "view": view,
             "resolution": resolution,
@@ -489,12 +447,10 @@ class JobHandle:
             edge, _note = self._edge(resolution)
             if view and len(pairs) > MAX_PAIR_PICTURES:
                 raise RefusedError(
-                    f"You sent {len(pairs)} pairs with view true, and a call draws one "
-                    "picture per pair for at most four. Nothing was written. Send "
-                    f"the same {len(pairs)} pairs again with view false (no pair "
-                    "pictures; the pairs are listed in the reply).",
+                    f"view draws a picture per pair, at most {MAX_PAIR_PICTURES}; nothing was "
+                    f"written. Send the {len(pairs)} pairs with view=False."
                 )
-            edited = edited_landmarks(self.job, self.workspace, name, given, delete)
+            edited = edited_landmarks(self.job, self.workspace, name, pairs, delete)
             record = self.job.state.by_id(edited.section)
             if not view or not edited.changed or record is None:
                 return Shown(result=edited)
@@ -514,28 +470,24 @@ class JobHandle:
                 ]
             except (RefusedError, *IMAGE_FAILURES) as exc:
                 return Shown(result=edited, render_failed=str(exc))
-            pictures = tuple(
-                self.job.views.write(tool="set_landmarks", pictures=drawn, arguments={})
-            )
+            pictures = self.job.views.write(tool="set_landmarks", pictures=drawn, arguments={})
             call.shown(pictures)
-            return Shown(result=edited, pictures=pictures)
+            return Shown(result=edited, pictures=tuple(pictures))
 
     def landmark_triangulation(
-        self, section: SectionName, view: bool = True, resolution: int = 0
+        self, section: SectionName, *, view: bool = True, resolution: int = 0
     ) -> Shown[LandmarksApplied]:
-        """Apply a section's saved landmark pairs as a piecewise affine warp.
-
-        VisuAlign Delaunay mesh over section points + 4 fixed corners 10% outside image;
-        composes onto current deformation (re-running replaces this landmark step). Needs >=3
-        pairs and linear placement; refuses repeated section points, zero-area triangles, and
-        stale atlas planes. Anchor aligned tissue with equal-endpoint pairs so moves stay local.
-        Folded triangles are applied and outlined in magenta. Editing pairs never warps until
-        re-run.
+        """Apply a section's landmark pairs as VisuAlign's piecewise affine warp: a Delaunay
+        mesh over the section points and four fixed corners 10% outside the image, composed
+        onto the current deformation (run again, it replaces its own step). Needs 3 pairs and a
+        linear placement; refuses repeated section points, zero-area triangles and stale pairs.
+        Pairs with equal endpoints around the tissue keep the move local. Folded triangles are
+        applied and outlined in magenta.
 
         Args:
           section: Filename.
-          view: Return overlay.
-          resolution: Long edge px (0=default).
+          view: Return the overlay.
+          resolution: Long edge px (0: default).
         """
         from langslice.job.landmarks import landmark_triangulation
         from langslice.job.looking.look import show_result
@@ -548,16 +500,11 @@ class JobHandle:
             if not view:
                 return Shown(result=applied)
             shown = show_result(
-                self.job,
-                self.workspace,
-                "landmark_triangulation",
-                [applied.section],
-                resolution=edge,
+                self.job, self.workspace, "landmark_triangulation", [name], resolution=edge
             )
-            pictures = tuple(shown.pictures)
-            call.shown(pictures)
+            call.shown(shown.pictures)
             failed = "; ".join(entry["message"] for entry in shown.failed)
-            return Shown(result=applied, pictures=pictures, render_failed=failed)
+            return Shown(result=applied, pictures=tuple(shown.pictures), render_failed=failed)
 
     def submit(
         self, summary: str, notes: Sequence[str] = (), interval_breaks: Sequence[str] = ()
@@ -567,11 +514,11 @@ class JobHandle:
         Args:
           summary: 1-2 sentences on what you did.
           notes: Short observations to keep.
-          interval_breaks: Filenames of sections AFTER a genuine spacing gap (empty if none).
+          interval_breaks: Filenames of the sections AFTER a real spacing gap (empty: none).
         """
         from langslice.job.submit import submit
 
-        arguments: dict[str, object] = {
+        arguments = {
             "summary": summary,
             "notes": list(notes),
             "interval_breaks": list(interval_breaks),
@@ -580,52 +527,48 @@ class JobHandle:
             return submit(
                 self.job,
                 summary=summary,
-                notes=list(notes),
-                interval_breaks=list(interval_breaks),
+                notes=notes,
+                interval_breaks=interval_breaks,
                 workspace=self.workspace,
             )
 
     def export_maps(
-        self, sections: Sequence[SectionName] = (), full_resolution: bool = False
+        self, sections: Sequence[SectionName] = (), *, full_resolution: bool = False
     ) -> MapsExported:
-        """Write per-section atlas maps and stack exports from current state. Changes no
-        registration.
-
-        Writes sections/<name>/{coords.tif, labels.tif, labels_fiji.tif, labels.csv,
-        residual.tif, cells_ccf.csv} plus exports/{quicknii.json, visualign.json} and
-        registration.json. Submit writes stack exports only; this writes per-section maps.
-        Refused if all named sections are skipped.
+        """Write each section's atlas maps and the stack's exports as the stack stands; changes
+        no registration. Writes sections/<name>/{coords.tif, labels.tif, labels_fiji.tif,
+        labels.csv, residual.tif, cells_ccf.csv}, exports/{quicknii.json, visualign.json} and
+        registration.json (submit writes all but the per-section maps). Refused when every
+        named section is skipped.
 
         Args:
-          sections: Filenames (empty=all).
-          full_resolution: Write maps on original image pixels instead of working copy.
+          sections: Filenames (empty: all).
+          full_resolution: The maps on the image file's pixels instead of the working copy's.
         """
         from langslice.job.exports.formats import export, write_stack
         from langslice.job.exports.placed import MapsFacts
 
         names = [_name(section) for section in sections]
-        arguments: dict[str, object] = {"sections": names, "full_resolution": full_resolution}
+        arguments = {"sections": names, "full_resolution": full_resolution}
         with self._call("export_maps", names, arguments):
             maps = export(
                 self.job, self.workspace, "maps", sections=names, full_resolution=full_resolution
             )
             if maps.skipped and not maps.sections:
                 raise RefusedError(
-                    "Nothing was exported: each skipped section's reason is under skipped; place "
-                    "the section first.",
+                    "Nothing was exported: place the sections first (skipped says why each was).",
                     skipped=[{"id": item.id, "reason": item.reason} for item in maps.skipped],
                 )
             stack = write_stack(self.job, self.workspace)
-            facts = maps.facts
-            assert isinstance(facts, MapsFacts)
             files = [*maps.files, *(path for written in stack for path in written.files)]
+            facts = maps.facts if isinstance(maps.facts, MapsFacts) else None
             return MapsExported(
                 written=tuple(maps.sections),
                 skipped=tuple(maps.skipped),
-                full_resolution=facts.full_resolution,
+                full_resolution=full_resolution if facts is None else facts.full_resolution,
                 files=tuple(str(path) for path in files),
                 seconds=round(maps.seconds + sum(written.seconds for written in stack), 2),
-                cells_skipped=tuple(facts.cells_skipped),
+                cells_skipped=() if facts is None else tuple(facts.cells_skipped),
             )
 
     def section_maps(self, section: SectionName, *, full_resolution: bool = False) -> SectionMaps:
@@ -641,14 +584,14 @@ class JobHandle:
 
     def export(
         self,
-        format: str,
+        kind: str,
         *,
         progress: Progress | None = None,
         sections: Sequence[SectionName] = (),
         full_resolution: bool = False,
         compare: Sequence[str] = (),
     ) -> Written:
-        """Write the job in *format* under ``exports/`` from the stack as it stands: ``abba``
+        """Write the job as *kind* under ``exports/`` from the stack as it stands: ``abba``
         (ABBA 0.25, File > Load State), ``quicknii``, ``visualign``, ``pynutil``,
         ``dmc_brainmap`` (linear only), ``qupath`` (ABBA's regions, in the image's QuPath
         project), ``fiji`` (ROI sets), ``napari`` (label images), ``viewer`` (*compare*: other
@@ -661,7 +604,7 @@ class JobHandle:
         return export(
             self.job,
             self.workspace,
-            format,
+            kind,
             progress=quiet if progress is None else progress,
             sections=[_name(section) for section in sections],
             full_resolution=full_resolution,
@@ -671,7 +614,7 @@ class JobHandle:
     def close(self) -> None:
         """Nothing to release: every write is on disk when its call returns."""
 
-    def __enter__(self) -> JobHandle:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -688,7 +631,6 @@ def open_folder(
     emit: Callable[[str], None] | None = None,
     persist: bool = True,
     door: Door = "library",
-    max_view_edge: int = OPEN_MAX_VIEW_EDGE,
 ) -> JobHandle:
     """Open the job *path* names (the job folder or its image folder) as it stands on disk;
     ``NoJobError`` for a folder without one. *persist* False writes nothing, the reference card
@@ -699,54 +641,52 @@ def open_folder(
     job = Job.load(spec, workspace, folder=folder, persist=persist)
     if persist:
         write_card(job.layout)
-    return JobHandle(job, door=door, max_view_edge=max_view_edge)
+    return JobHandle(job, door=door)
 
 
 def create(
     spec: JobSpec,
     *,
     folder: str | os.PathLike[str] | None = None,
+    registration: str | os.PathLike[str] = "",
     atlas_loader: Callable[[str], BrainAtlas] | None = None,
     emit: Callable[[str], None] | None = None,
     door: Door = "library",
-    imported: dict[str, Any] | None = None,
     max_view_edge: int = OPEN_MAX_VIEW_EDGE,
 ) -> JobHandle:
     """The job of *spec*'s image folder, made or continued (``spec.resume``), with its
-    reference card."""
+    reference card. *registration* is a linear registration made elsewhere (QuickNII, VisuAlign
+    or DeepSlice JSON), imported as every section's supplied placement, its warnings said
+    through *emit*; ``ValueError`` when its entries cannot be matched one to one, or when no
+    section could be placed."""
+    from langslice.job.imports.placements import registration_inputs
+
+    say = emit or logger.info
+    imported = None
+    if registration:
+        path = Path(os.fspath(registration)).expanduser().absolute()
+        if not path.is_file():
+            raise ValueError(f"No registration file at {path}")
+        where = Path(spec.job_dir) if spec.job_dir else job_folder_for(spec.image_folder)
+        loaded = registration_inputs(
+            path, context(spec, where, atlas_loader=atlas_loader, emit=emit)
+        )
+        imported = loaded.report
+        for warning in imported.warnings:
+            say(f"[registration] {warning}")
+        spec = spec.with_changes(inputs={**spec.inputs.to_json(), **loaded.inputs.to_json()})
     if folder is None:
-        folder = locate_job_folder(spec.image_folder, spec.job_dir, emit=emit or logger.info)
+        folder = locate_job_folder(spec.image_folder, spec.job_dir, emit=say)
     workspace = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
     job = Job.open(spec, workspace, folder=folder)
     write_card(job.layout)
     return JobHandle(job, door=door, imported=imported, max_view_edge=max_view_edge)
 
 
-def with_registration(
-    spec: JobSpec,
-    registration: str | os.PathLike[str],
-    *,
-    atlas_loader: Callable[[str], BrainAtlas] | None = None,
-    emit: Callable[[str], None] | None = None,
-) -> tuple[JobSpec, dict[str, Any]]:
-    """*spec* with the linear registration in the file *registration* (QuickNII, VisuAlign or
-    DeepSlice JSON) as its supplied inputs, and the import report (its ``warnings`` also said
-    through *emit*). ``ValueError`` when its entries cannot be matched one to one, or when no
-    section could be placed."""
-    from langslice.job.imports.placements import registration_inputs
-
-    path = Path(os.path.abspath(os.path.expanduser(os.fspath(registration))))
-    if not path.is_file():
-        raise ValueError(f"No registration file at {path}")
-    folder = Path(spec.job_dir) if spec.job_dir else job_folder_for(spec.image_folder)
-    imported = registration_inputs(
-        path, context(spec, folder, atlas_loader=atlas_loader, emit=emit)
-    )
-    say = emit or logger.info
-    for warning in imported.report["warnings"]:
-        say(f"[registration] {warning}")
-    supplied = {**spec.inputs.to_json(), **imported.inputs.to_json()}
-    return spec.with_changes(inputs=supplied), imported.report
+def _scripted(handle: JobHandle) -> JobHandle:
+    tell_crashes()
+    log_script_start(handle.job.layout)
+    return handle
 
 
 def open_job(
@@ -760,28 +700,14 @@ def open_job(
     return _scripted(open_folder(folder, atlas_loader=atlas_loader, emit=emit))
 
 
-def _scripted(handle: JobHandle) -> JobHandle:
-    tell_crashes()
-    log_script_start(handle.job.layout)
-    return handle
-
-
 def create_job(
     images: str | os.PathLike[str],
+    /,
     *,
-    tasks: Sequence[str] | None = None,
-    job_dir: str | os.PathLike[str] | None = None,
-    positions: Mapping[str, float] | None = None,
-    transforms: Mapping[str, Any] | None = None,
-    angles: Mapping[str, Any] | None = None,
-    orientation: Mapping[str, Mapping[str, Any]] | None = None,
-    pixel_size_um: float | Mapping[str, float] | None = None,
-    inputs: Mapping[str, Any] | None = None,
-    registration: str | os.PathLike[str] | None = None,
-    resume: bool = True,
+    registration: str | os.PathLike[str] = "",
     atlas_loader: Callable[[str], BrainAtlas] | None = None,
     emit: Callable[[str], None] | None = None,
-    **settings: Any,
+    **settings: Unpack[SpecSettings],
 ) -> JobHandle:
     """Create (or continue) the job of a folder of section images; the same handle as
     :func:`open_job`. The job folder is *job_dir*, else ``<images>/langslice``.
@@ -798,27 +724,9 @@ def create_job(
     Or *registration*: a linear registration made elsewhere (QuickNII, VisuAlign or DeepSlice
     JSON), imported as every section's position, angles, orientation and transform (not with
     the four above); *tasks* None is then ``["nonlinear"]``. :attr:`JobHandle.imported` says
-    what was placed. *resume* False starts over. *settings* are any :class:`JobSpec` fields
-    (``atlas``, ``plane``, ``interval_um``...).
+    what was placed. *resume* False starts over; the other settings are :class:`JobSpec`
+    fields (``atlas``, ``plane``, ``position``...).
     """
-    named = {
-        "positions": positions,
-        "transforms": transforms,
-        "angles": angles,
-        "orientation": orientation,
-        "pixel_size_um": pixel_size_um,
-    }
-    given = {key: value for key, value in named.items() if value is not None}
-    spec = JobSpec.make(
-        images,
-        tasks=tasks,
-        inputs={**(inputs or {}), **given},
-        registration=registration is not None,
-        job_dir=job_dir,
-        resume=resume,
-        **settings,
-    )
-    imported: dict[str, Any] | None = None
-    if registration is not None:
-        spec, imported = with_registration(spec, registration, atlas_loader=atlas_loader, emit=emit)
-    return _scripted(create(spec, atlas_loader=atlas_loader, emit=emit, imported=imported))
+    spec = JobSpec.make(images, registration=bool(registration), **settings)
+    handle = create(spec, registration=registration, atlas_loader=atlas_loader, emit=emit)
+    return _scripted(handle)

@@ -8,24 +8,24 @@ from pathlib import Path
 
 import pytest
 
-from langslice.cli.job.envelope import Refusal
+from langslice.cli.job.envelope import RefusalError
 from langslice.runtime import machine
 from langslice.runtime.machine import machine_words
 
 CONNECTORS = Path(__file__).resolve().parents[2] / "connectors"
 PAST_RUN_LESSONS = (
-    "In our experience the ends and the hardest-to-read sections are where a line goes wrong",
-    "a 3-degree tilt changed a search's score an eighth as much as on two-photon",
+    "The ends and the hardest sections are where a line goes wrong",
+    "a 3-degree tilt moved a search's score an eighth as much as on two-photon",
     "places only sections imaged like that image",
     "comparing with neighbours is more reliable than a search over every orientation",
     "an affine shrinks the atlas onto what is left",
-    "Generally a coarse mark (a whole region on one side) does as well as the lost subregions",
+    "A coarse mark (a whole region on one side) does as well as the lost subregions",
     "small losses (a frayed edge, a nick) move no fit",
     "marking a region that is mostly there makes the fit worse",
     "often where whole-section warps, B-splines included, cannot",
-    "Zoom in on those structures and align them",
+    "zoom in on the distinct internal structures and align them",
     "Rohlfing 2012",
-    "Registration matches images, so the atlas a fit compares should look like the section",
+    "A fit compares the section with the whole atlas",
     "every fit made after marking leaves them out",
     "joined back with `section.pieces_deformation`",
     "take many times longer without a GPU",
@@ -79,5 +79,5 @@ def test_launch_gives_the_one_agent_its_prompt() -> None:
             assert prompt.count(lesson) == 1, lesson
         found = [match for pattern in FOLDER_PATTERNS if (match := pattern.search(prompt))]
         assert found, "the transcript hook finds no job folder in the launch prompt"
-        with pytest.raises(Refusal):
+        with pytest.raises(RefusalError):
             launch(str(job.folder), ["--role", "register"])

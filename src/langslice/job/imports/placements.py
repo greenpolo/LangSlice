@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -32,10 +32,8 @@ from langslice.job.imports.readers import read_registration as read_file
 from langslice.job.settings.spec import Inputs, read_inputs
 
 if TYPE_CHECKING:
-    from langslice.core.atlas.atlas import BrainAtlas
     from langslice.core.workspace import Workspace
 
-IMPORTED_KIND = "imported"
 ASPECT_FRACTION = 0.01
 """An entry whose image's aspect ratio differs from the file's by more gets a problem line."""
 OUT_OF_PLANE_UM = 1e-3
@@ -44,6 +42,8 @@ MARKERS_NOT_IMPORTED = (
     "The file's VisuAlign nonlinear markers ({count} section(s)) were not imported: "
     "only its linear registration is. LangSlice's nonlinear step replaces them."
 )
+Turns = Mapping[str, tuple[int, bool]]
+Planes = Mapping[str, tuple[float, float, float]]
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,7 @@ class ImportedPlacement:
     def transform(self) -> StoredAffine:
         """The stored transform this placement is supplied as."""
         return StoredAffine(
-            kind=IMPORTED_KIND,
+            kind="imported",
             fraction_to_plane_mm=self.placement.fraction_to_plane_mm,
             physical=self.placement.physical,
             note=f"imported from {self.entry.filename}",
@@ -91,7 +91,7 @@ class _Matched:
     entry: RegistrationEntry
     file_size: tuple[int, int]
     matrix: np.ndarray
-    problems: list[str]
+    problems: list[str] = field(default_factory=list[str])
 
 
 def _pixel_map(entry: RegistrationEntry, workspace: Workspace, target: str | None) -> np.ndarray:
@@ -122,13 +122,77 @@ def pixel_map_on(fraction_map: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     return fraction_map @ to_fractions
 
 
+def _matched(
+    workspace: Workspace,
+    entry: RegistrationEntry,
+    target: str | None,
+    section_id: str,
+    turn: tuple[int, bool] | None,
+) -> _Matched:
+    """One entry's pixel map on its section's file, or on the file as *turn* orients it."""
+    fractions = _pixel_map(entry, workspace, target)
+    file_size = workspace.file_size(section_id)
+    width, height = file_size
+    rotation, flip = turn or (0, False)
+    shown = (height, width) if int(rotation) % 180 == 90 else (width, height)
+    matched = _Matched(section_id, "", entry, file_size, pixel_map_on(fractions, shown))
+    if entry.size is not None:
+        ratio = (entry.size[0] / float(entry.size[1])) / (shown[0] / float(shown[1]))
+        if abs(ratio - 1.0) > ASPECT_FRACTION:
+            matched.problems.append(
+                f"registered on a {entry.size[0]} x {entry.size[1]} image, the file is "
+                f"{shown[0]} x {shown[1]}: placed by the same fractions of width and height"
+            )
+    if turn is None:
+        return matched
+    on_file = orientation_matrix(file_size, int(rotation), flip=bool(flip))
+    return replace(matched, matrix=matched.matrix @ SWAP @ on_file @ SWAP)
+
+
+def _stack_size(workspace: Workspace, matched: list[_Matched]) -> tuple[float | None, str]:
+    """The pixel size the affine parameters are read at: the sections' own when they all have one
+    (None when they differ), else the median the maps imply, ``"imported"``."""
+    known = [workspace.calibration(item.section_id) for item in matched]
+    implied = [implied_pixel_size_um(item.matrix) for item in matched]
+    if not known or any(value is None for value, _source in known):
+        return (float(np.median(implied)) if implied else None), "imported"
+    sources = {source for _value, source in known}
+    values = {float(value) for value, _source in known if value is not None}
+    return (values.pop() if len(values) == 1 else None), (
+        sources.pop() if len(sources) == 1 else "file"
+    )
+
+
+def _recovered(
+    item: _Matched, workspace: Workspace, um_per_px: float, turns: Turns, planes: Planes
+) -> RecoveredPlacement:
+    return placement_from_pixel_map(
+        item.matrix,
+        atlas=workspace.atlas,
+        plane=workspace.settings.plane,
+        file_size=item.file_size,
+        file_um_per_px=um_per_px,
+        orientation=turns.get(item.section_id),
+        at=planes.get(item.section_id),
+    )
+
+
+def _width_mapped(item: _Matched, placement: RecoveredPlacement, workspace: Workspace) -> float:
+    """The file pixel size that maps the image's width onto the atlas plane's."""
+    at = placement.plane
+    atlas = workspace.atlas
+    cut = AtlasPlanes.at(atlas, workspace.settings.plane, at.position_mm, at.pitch_deg, at.yaw_deg)
+    shown = turned(item.file_size, placement.rotation_deg)
+    return cut.grid_shape[1] * atlas_um_per_px(atlas) / shown[0]
+
+
 def import_placements(
     source: RegistrationFile | str | os.PathLike[str],
     workspace: Workspace,
     *,
     section_ids: Iterable[str] | None = None,
-    orientations: Mapping[str, tuple[int, bool]] | None = None,
-    planes: Mapping[str, tuple[float, float, float]] | None = None,
+    orientations: Turns | None = None,
+    planes: Planes | None = None,
     registered_on: Literal["file", "oriented"] = "file",
     width_mapped: bool = False,
 ) -> ImportResult:
@@ -140,7 +204,7 @@ def import_placements(
     is read at the size the maps imply, or with *width_mapped* at the job's own uncalibrated
     mapping (the image's width onto the atlas plane's, ``"uncalibrated"``). An entry that cannot
     be placed is ``refused``; an ambiguous match raises
-    :class:`~langslice.job.imports.readers.AmbiguousMatch`."""
+    :class:`~langslice.job.imports.readers.AmbiguousMatchError`."""
     from langslice.core.sections.discovery import section_files
 
     held = source if isinstance(source, RegistrationFile) else read_file(source)
@@ -148,70 +212,38 @@ def import_placements(
     ids = list(every if section_ids is None else section_ids)
     names = [entry.filename for entry in held.entries]
     found = match_sections(names, ids)
-    turns = orientations or {}
+    turns, at = orientations or {}, planes or {}
     refused: dict[str, str] = {}
     matched: list[_Matched] = []
     for index, (section_id, rule) in sorted(found.items()):
-        entry = held.entries[index]
+        turn = turns.get(section_id, (0, False)) if registered_on == "oriented" else None
         try:
-            fractions = _pixel_map(entry, workspace, held.target or None)
-            file_size = workspace.file_size(section_id)
+            one = _matched(workspace, held.entries[index], held.target or None, section_id, turn)
         except (OSError, ValueError) as exc:
             refused[section_id] = str(exc)
             continue
-        oriented = registered_on == "oriented"
-        turn = turns.get(section_id, (0, False)) if oriented else (0, False)
-        width, height = file_size
-        shown = (height, width) if int(turn[0]) % 180 == 90 else (width, height)
-        problems: list[str] = []
-        if entry.size is not None:
-            ratio = (entry.size[0] / float(entry.size[1])) / (shown[0] / float(shown[1]))
-            if abs(ratio - 1.0) > ASPECT_FRACTION:
-                problems.append(
-                    f"registered on a {entry.size[0]} x {entry.size[1]} image, the file is "
-                    f"{shown[0]} x {shown[1]}: placed by the same fractions of width and height"
-                )
-        matrix = pixel_map_on(fractions, shown)
-        if oriented:
-            on_file = orientation_matrix(file_size, int(turn[0]), flip=bool(turn[1]))
-            matrix = matrix @ SWAP @ on_file @ SWAP
-        matched.append(_Matched(section_id, rule, entry, file_size, matrix, problems))
-
-    known = {item.section_id: workspace.calibration(item.section_id) for item in matched}
-    implied = [implied_pixel_size_um(item.matrix) for item in matched]
-    stack_size: float | None = float(np.median(implied)) if implied else None
-    stack_source = "imported"
-    if known and all(value is not None for value, _source in known.values()):
-        sources = {source for _value, source in known.values()}
-        stack_source = sources.pop() if len(sources) == 1 else "file"
-        values = {float(value) for value, _source in known.values() if value is not None}
-        stack_size = values.pop() if len(values) == 1 else None
-
-    atlas, plane = workspace.atlas, workspace.settings.plane
+        matched.append(replace(one, rule=rule))
+    stack_size, stack_source = _stack_size(workspace, matched)
     placements: list[ImportedPlacement] = []
     for item in matched:
-        value, how = known[item.section_id]
+        value, how = workspace.calibration(item.section_id)
         if value is None:
-            assert stack_size is not None
-            value, how = stack_size, "imported"
+            value, how = stack_size or 0.0, "imported"
         try:
-            placement = _placed(item, atlas, plane, float(value), turns, planes or {})
+            placement = _recovered(item, workspace, value, turns, at)
             if width_mapped and how == "imported":
-                at = placement.plane
-                cut = AtlasPlanes.at(atlas, plane, at.position_mm, at.pitch_deg, at.yaw_deg)
-                shown = turned(item.file_size, placement.rotation_deg)
-                value = cut.grid_shape[1] * atlas_um_per_px(atlas) / shown[0]
-                how = "uncalibrated"
-                placement = _placed(item, atlas, plane, value, turns, planes or {})
+                value, how = _width_mapped(item, placement, workspace), "uncalibrated"
+                placement = _recovered(item, workspace, value, turns, at)
         except ValueError as exc:
             refused[item.section_id] = str(exc)
             continue
         if placement.out_of_plane_um > OUT_OF_PLANE_UM:
-            off = placement.out_of_plane_um
-            item.problems.append(f"drawn {off:.2f} um from the registered plane")
+            item.problems.append(
+                f"drawn {placement.out_of_plane_um:.2f} um from the registered plane"
+            )
         placements.append(
             ImportedPlacement(
-                item.section_id, item.entry, item.rule, placement, float(value), how, item.problems
+                item.section_id, item.entry, item.rule, placement, value, how, item.problems
             )
         )
     placed = {section for section, _rule in found.values()}
@@ -226,23 +258,37 @@ def import_placements(
     )
 
 
-def _placed(
-    item: _Matched,
-    atlas: BrainAtlas,
-    plane: Any,
-    um_per_px: float,
-    turns: Mapping[str, tuple[int, bool]],
-    planes: Mapping[str, tuple[float, float, float]],
-) -> RecoveredPlacement:
-    return placement_from_pixel_map(
-        item.matrix,
-        atlas=atlas,
-        plane=plane,
-        file_size=item.file_size,
-        file_um_per_px=um_per_px,
-        orientation=turns.get(item.section_id),
-        at=planes.get(item.section_id),
-    )
+@dataclass(frozen=True)
+class ImportedSection:
+    """One section an import placed: the entry it matched, by which rule, and where."""
+
+    id: str
+    entry: str
+    match: str
+    position_mm: float
+    pitch_deg: float
+    yaw_deg: float
+    rotation_deg: int
+    flip: bool
+
+
+@dataclass(frozen=True)
+class ImportReport:
+    """What a registration file's import did: the file, each section placed, the entries that
+    matched none, the sections with none, those refused and why, the pixel size the placements
+    hold at and where it came from, and the warnings the caller is told."""
+
+    path: str
+    format: str
+    target: str | None
+    aligner: str | None
+    sections: list[ImportedSection]
+    unmatched: list[str]
+    missing: list[str]
+    refused: dict[str, str]
+    pixel_size_um: float | None
+    pixel_size_source: str
+    warnings: list[str]
 
 
 @dataclass(frozen=True)
@@ -254,7 +300,33 @@ class RegistrationInputs:
     report the caller is told."""
 
     inputs: Inputs
-    report: dict[str, Any]
+    report: ImportReport
+
+
+def _warnings(result: ImportResult, pixel_size: float | None, overridden: list[str]) -> list[str]:
+    said: list[str] = []
+    if unmatched := result.unmatched:
+        said.append(
+            f"{len(unmatched)} {'entry' if len(unmatched) == 1 else 'entries'} in the file match "
+            f"no section image and were ignored: {unmatched}"
+        )
+    if missing := result.missing:
+        said.append(
+            f"{len(missing)} {'section has' if len(missing) == 1 else 'sections have'} no entry "
+            f"in the file and no placement: {missing}"
+        )
+    said += [f"{section}: not imported ({why})" for section, why in result.refused.items()]
+    said += [f"{p.section_id}: {problem}" for p in result.placements for problem in p.problems]
+    if marked := sum(entry.markers for entry in result.source.entries):
+        said.append(MARKERS_NOT_IMPORTED.format(count=marked))
+    if pixel_size is not None:
+        said.append(
+            f"No pixel size was given{' for every file' if overridden else ''}: the job "
+            f"maps the sections at {pixel_size:.6g} um per pixel, the size the imported "
+            "registration implies (the placements hold at it)."
+            + (f" The files' own sizes of {overridden} are replaced by it." if overridden else "")
+        )
+    return said
 
 
 def registration_inputs(
@@ -262,8 +334,8 @@ def registration_inputs(
 ) -> RegistrationInputs:
     """Import *source* as the supplied inputs a job is made from. The pixel size is the
     caller's or the files' own; otherwise the size the maps imply, which the inputs then carry.
-    ``ValueError`` when no section could be placed (``AmbiguousMatch`` when the entries cannot
-    be matched one to one)."""
+    ``ValueError`` when no section could be placed (``AmbiguousMatchError`` when the entries
+    cannot be matched one to one)."""
     from langslice.core.workspace import Workspace as Plain
 
     held = source if isinstance(source, RegistrationFile) else read_file(source)
@@ -310,52 +382,30 @@ def registration_inputs(
     }
     if pixel_size is not None:
         inputs["pixel_size_um"] = pixel_size
-    warnings: list[str] = []
-    if unmatched := result.unmatched:
-        warnings.append(
-            f"{len(unmatched)} {'entry' if len(unmatched) == 1 else 'entries'} in the file match "
-            f"no section image and were ignored: {unmatched}"
+    sections = [
+        ImportedSection(
+            p.section_id,
+            p.entry.filename,
+            p.match,
+            p.placement.plane.position_mm,
+            p.placement.plane.pitch_deg,
+            p.placement.plane.yaw_deg,
+            p.placement.rotation_deg,
+            p.placement.flip,
         )
-    if missing := result.missing:
-        warnings.append(
-            f"{len(missing)} {'section has' if len(missing) == 1 else 'sections have'} no entry "
-            f"in the file and no placement: {missing}"
-        )
-    warnings += [f"{section}: not imported ({why})" for section, why in result.refused.items()]
-    warnings += [f"{p.section_id}: {problem}" for p in placements for problem in p.problems]
-    if marked := sum(entry.markers for entry in held.entries):
-        warnings.append(MARKERS_NOT_IMPORTED.format(count=marked))
-    if pixel_size is not None:
-        warnings.append(
-            f"No pixel size was given{' for every file' if overridden else ''}: the job "
-            f"maps the sections at {pixel_size:.6g} um per pixel, the size the imported "
-            "registration implies (the placements hold at it)."
-            + (f" The files' own sizes of {overridden} are replaced by it." if overridden else "")
-        )
-    report = {
-        "path": held.path,
-        "format": held.format,
-        "target": held.target or None,
-        "aligner": held.aligner,
-        "sections": [
-            {
-                "id": p.section_id,
-                "entry": p.entry.filename,
-                "match": p.match,
-                "position_mm": p.placement.plane.position_mm,
-                "pitch_deg": p.placement.plane.pitch_deg,
-                "yaw_deg": p.placement.plane.yaw_deg,
-                "rotation_deg": p.placement.rotation_deg,
-                "flip": p.placement.flip,
-            }
-            for p in placements
-        ],
-        "unmatched": list(result.unmatched),
-        "missing": list(result.missing),
-        "refused": dict(result.refused),
-        "pixel_size_um": pixel_size if pixel_size is not None else result.pixel_size_um,
-        "pixel_size_source": "imported" if pixel_size is not None else result.pixel_size_source,
-        "markers_imported": False,
-        "warnings": warnings,
-    }
+        for p in placements
+    ]
+    report = ImportReport(
+        path=held.path,
+        format=held.format,
+        target=held.target or None,
+        aligner=held.aligner,
+        sections=sections,
+        unmatched=result.unmatched,
+        missing=result.missing,
+        refused=result.refused,
+        pixel_size_um=pixel_size if pixel_size is not None else result.pixel_size_um,
+        pixel_size_source="imported" if pixel_size is not None else result.pixel_size_source,
+        warnings=_warnings(result, pixel_size, overridden),
+    )
     return RegistrationInputs(inputs=read_inputs(inputs), report=report)

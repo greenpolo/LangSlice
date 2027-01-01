@@ -5,11 +5,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Generic, Literal, TypeVar
 
 import numpy as np
-from pydantic import TypeAdapter, ValidationError
-from scipy.ndimage import distance_transform_edt
+from pydantic import JsonValue, TypeAdapter, ValidationError
+from scipy import ndimage
 
 from langslice.core.atlas.planes import ANNOTATION, AtlasPlanes
 from langslice.core.geometry.affine import orientation_fractions
@@ -25,7 +25,7 @@ from langslice.core.maps.section_maps import section_frame
 from langslice.core.pictures.frame import Frame, frames_of
 from langslice.core.refusal import RefusedError
 from langslice.core.stack import record_store
-from langslice.core.stack.deformable_record import landmark_record
+from langslice.core.stack.deformable_record import DeformableRecord, landmark_record
 from langslice.core.stack.deformation import DeformationRef, FitSummary, Folds, LandmarkWarp, Step
 from langslice.core.stack.landmarks import (
     AtlasEnd,
@@ -56,17 +56,15 @@ ATLAS_ENDS: TypeAdapter[PicturePoint | AtlasPoint] = TypeAdapter(AtlasEnd)
 SECTION_ENDS: TypeAdapter[PicturePoint | FilePoint] = TypeAdapter(SectionEnd)
 FILE_UNIT = "fractions of the section's image file"
 NATIVE_UNIT = "native atlas plane pixels"
-
-
-End = TypeVar("End", covariant=True)
+End_co = TypeVar("End_co", covariant=True)
 
 
 @dataclass(frozen=True)
-class Placed(Generic[End]):
+class Placed(Generic[End_co]):
     """An endpoint as given, where it lands (*xy*: native atlas pixels or section fractions)
     and the picture frame it was read on."""
 
-    end: End
+    end: End_co
     xy: tuple[float, float]
     panel: Frame | None = None
 
@@ -75,7 +73,7 @@ def _inside(xy: np.ndarray, limits: np.ndarray, lands: str, unit: str, role: Rol
     """Refuse *xy* outside ``[0, limits)``, the sentence starting with *lands*."""
     if np.isfinite(xy).all() and np.all(xy >= 0) and np.all(xy < limits):
         return
-    broken = []
+    broken: list[str] = []
     for name, value, limit in zip("xy", xy.tolist(), limits.tolist(), strict=True):
         if not np.isfinite(value):
             broken.append(f"{name} is not finite")
@@ -89,8 +87,12 @@ def _inside(xy: np.ndarray, limits: np.ndarray, lands: str, unit: str, role: Rol
     )
 
 
-def _plane_words(plane: Mapping[str, Any]) -> str:
-    return f"{plane.get('position_mm')} mm, angles {list(plane.get('angles') or [0, 0])}"
+def _plane_words(plane: object) -> str:
+    try:
+        held = PairPlane.model_validate(plane)
+    except ValidationError:
+        return "no recorded plane"
+    return f"{held.position_mm} mm, angles {list(held.angles)}"
 
 
 def _cut(workspace: Workspace, plane: PairPlane) -> AtlasPlanes:
@@ -102,44 +104,34 @@ def _panel(job: Job, record: SectionRecord, point: PicturePoint, role: Role, her
     seq = point.picture
     picture = job.views.lookup(seq)
     if picture is None:
-        newest = job.views.latest()
-        raise RefusedError(
-            f"{here}: there is no saved picture {seq}"
-            + (f" (the newest is {newest.seq})" if newest else "")
-            + ". Use the picture number a look reply gave.",
-            picture=seq,
-        )
+        raise RefusedError(f"{here}: there is no saved picture {seq}; use a number look gave.")
     recipe = picture.recipe
-    every = frames_of(recipe)
-    panels = [held for held in every if held.shown(role) == record.id]
+    panels = [held for held in frames_of(recipe) if held.shown(role) == record.id]
     if not panels:
-        others = sorted({name for held in every if (name := held.shown(role))})
-        shows = "section's atlas plane" if role == "atlas" else "section"
         raise RefusedError(
-            f"{here}: picture {seq} has no {role} geometry for {record.id}"
-            + (f" (it has it for {', '.join(others)})" if others else "")
-            + f"; use a picture of this {shows} or an overlay of it drawn with look "
+            f"{here}: picture {seq} shows no {role} of {record.id}; use one look drew of it "
             f"(sections=[{record.id!r}]).",
             picture=seq,
         )
     eligible = [held for held in panels if held.contains((point.x, point.y))]
     if not eligible:
-        boxes = dict.fromkeys(
-            f"x {x0}-{x1 - 1}, y {y0}-{y1 - 1}" for x0, y0, x1, y1 in (p.bounds for p in panels)
+        boxes = " or ".join(
+            dict.fromkeys(
+                f"x {x0}-{x1 - 1}, y {y0}-{y1 - 1}" for x0, y0, x1, y1 in (p.bounds for p in panels)
+            )
         )
         raise RefusedError(
-            f"{here}: the point ({point.x:g}, {point.y:g}) in picture {seq} is outside the "
-            "image content (in a caption/gutter, or off the picture); image content is "
-            f"{' or '.join(boxes)} in picture {seq}. Choose a point inside it.",
+            f"{here}: ({point.x:g}, {point.y:g}) is off the image content of picture {seq} "
+            f"(a caption, gutter or past its edge); image content is {boxes}.",
             picture=seq,
         )
-    drawn = ({} if recipe is None else recipe.registration_context).get("plane") or {}
+    context: Mapping[str, JsonValue] = {} if recipe is None else recipe.registration_context
+    drawn = context.get("plane")
     now = PairPlane.of(job.state, record).to_json()
     if role == "atlas" and drawn != now:
         raise RefusedError(
             f"{here}: picture {seq} was drawn at the atlas plane {_plane_words(drawn)}, but "
-            f"{record.id} is now at {_plane_words(now)}. Draw its atlas plane again with look "
-            f"(sections=[{record.id!r}]) and place the point on that picture.",
+            f"{record.id} is now at {_plane_words(now)}; place the point on a new look of it.",
             picture=seq,
         )
     return eligible[0]
@@ -154,23 +146,16 @@ def _atlas_end(
         raise RefusedError(
             f"{here}: an atlas endpoint is picture, x and y, or atlas_um: 3 finite numbers."
         ) from None
+    lands = f"{here}: the point lands"
     if isinstance(end, PicturePoint):
         panel = _panel(job, record, end, "atlas", here)
-        assert panel.atlas is not None
         native = panel.to_native([end.x, end.y])
-        lands = f"{here}: the point ({end.x:g}, {end.y:g}) in picture {end.picture} lands"
-        _inside(
-            native,
-            np.asarray(panel.atlas.native_size),
-            f"{lands} on the atlas plane",
-            NATIVE_UNIT,
-            "atlas",
-        )
+        limits = np.zeros(2) if panel.atlas is None else np.asarray(panel.atlas.native_size)
+        _inside(native, limits, f"{lands} on the atlas plane", NATIVE_UNIT, "atlas")
         return Placed(end, (float(native[0]), float(native[1])), panel)
     cut = _cut(workspace, PairPlane.of(job.state, record))
     native, off = cut.onto_plane(np.asarray(end.atlas_um, dtype=np.float64))
     rows, cols = cut.sample(ANNOTATION).shape
-    lands = f"{here}: atlas_um {list(end.atlas_um)} lands"
     _inside(native, np.array([cols, rows]), lands, NATIVE_UNIT, "atlas")
     placed = end.model_copy(update={"off_plane_um": round(float(off), 1)})
     return Placed(placed, (float(native[0]), float(native[1])))
@@ -188,30 +173,20 @@ def _section_end(
     if isinstance(end, FilePoint):
         size = np.asarray(workspace.file_size(record.id), dtype=np.float64)
         fraction = (np.asarray(end.file_px, dtype=np.float64) + 0.5) / size
-        lands = f"{here}: file_px {list(end.file_px)} lands"
-        _inside(fraction, np.ones(2), lands, FILE_UNIT, "section")
+        _inside(fraction, np.ones(2), f"{here}: the point lands", FILE_UNIT, "section")
         return Placed(end, (float(fraction[0]), float(fraction[1])))
     panel = _panel(job, record, end, "section", here)
-    assert panel.section is not None
-    key = panel.section.warp_key
+    key = None if panel.section is None else panel.section.warp_key
     warp = job.deformations.get(record.id, key) if key else None
     if key and warp is None:
         raise RefusedError(
-            f"{here}: the warped view in picture {end.picture} needs its stored inverse "
-            "mapping, which is gone; draw the section again with look.",
+            f"{here}: the warp picture {end.picture} was drawn under is gone; draw the section "
+            "again with look.",
             picture=end.picture,
         )
     fraction = panel.to_section([end.x, end.y], warp)[0]
-    route = " after the inverse of its current warp" if warp else ""
-    lands = f"{here}: the point ({end.x:g}, {end.y:g}) in picture {end.picture} lands"
-    try:
-        _inside(fraction, np.ones(2), f"{lands} on the section{route}", FILE_UNIT, "section")
-    except RefusedError as exc:
-        raise RefusedError(
-            f"{exc.message} A point inside the picture can still fall outside the image (margin "
-            "around the section, or the warp carries it off). Coordinates are never clamped.",
-            picture=end.picture,
-        ) from None
+    lands = f"{here}: the point lands on the section{' through its warp' if warp else ''}"
+    _inside(fraction, np.ones(2), lands, FILE_UNIT, "section")
     return Placed(end, (float(fraction[0]), float(fraction[1])), panel)
 
 
@@ -222,58 +197,52 @@ def _label_at(annotation: np.ndarray, native_xy: Sequence[float]) -> int:
     return int(annotation[r, c]) if inside else 0
 
 
+def _nearest_inside(annotation: np.ndarray) -> np.ndarray | None:
+    """For every native pixel the ``(row, col)`` of the nearest one well inside the atlas."""
+    inside = annotation != 0
+    if not inside.any():
+        return None
+    distances: np.ndarray = np.asarray(ndimage.distance_transform_edt(inside))
+    deep = distances >= INSIDE_MARGIN_PX
+    target = deep if deep.any() else inside
+    return np.asarray(
+        ndimage.distance_transform_edt(~target, return_distances=False, return_indices=True)
+    )
+
+
 def _refuse_outside(
-    cut: AtlasPlanes,
-    annotation: np.ndarray,
-    placed: Sequence[tuple[str, Placed[PicturePoint | AtlasPoint]]],
+    cut: AtlasPlanes, annotation: np.ndarray, placed: Sequence[Placed[PicturePoint | AtlasPoint]]
 ) -> None:
     """Refuse the atlas endpoints of *placed* off the atlas, naming the nearest point inside."""
-    outside = [(label, end) for label, end in placed if not _label_at(annotation, end.xy)]
+    outside = [(i, end) for i, end in enumerate(placed) if not _label_at(annotation, end.xy)]
     if not outside:
         return
-    inside = annotation != 0
-    deep = np.asarray(distance_transform_edt(inside)) >= INSIDE_MARGIN_PX
-    target = deep if deep.any() else inside
-    nearest = np.asarray(
-        distance_transform_edt(~target, return_distances=False, return_indices=True)
-    )
+    nearest = _nearest_inside(annotation)
     rows, cols = annotation.shape
-    sentences = []
-    for label, placed_end in outside:
+    sentences: list[str] = []
+    for index, held in outside:
         c, r = (
-            int(np.clip(np.rint(v), 0, n - 1))
-            for v, n in zip(placed_end.xy, (cols, rows), strict=True)
+            int(np.clip(np.rint(v), 0, n - 1)) for v, n in zip(held.xy, (cols, rows), strict=True)
         )
-        near = [float(nearest[1][r, c]), float(nearest[0][r, c])]
-        end = placed_end.end
-        if isinstance(end, PicturePoint):
-            sentence = (
-                f"{label}, atlas endpoint: the point ({end.x:g}, {end.y:g}) in picture "
-                f"{end.picture} is outside the atlas, where no brain is drawn, so it would pair "
-                "empty atlas with the tissue"
-            )
-            if target.any() and placed_end.panel is not None:
-                px, py = placed_end.panel.from_native(near)
-                sentence += (
-                    f"; the nearest point inside it is ({px:.0f}, {py:.0f}) in picture "
-                    f"{end.picture}"
-                )
-        else:
-            given = list(end.atlas_um)
-            sentence = (
-                f"{label}, atlas endpoint: atlas_um {given} is outside the atlas on the "
-                "section's plane, where no brain is drawn, so it would pair empty atlas with "
-                "the tissue"
-            )
-            if target.any():
-                um = np.round(cut.points_um([near]).reshape(3), 1).tolist()
-                sentence += f"; the nearest point inside it is atlas_um {um}"
+        near = None if nearest is None else [float(nearest[1][r, c]), float(nearest[0][r, c])]
+        end = held.end
+        given = (
+            f"({end.x:g}, {end.y:g}) in picture {end.picture}"
+            if isinstance(end, PicturePoint)
+            else f"atlas_um {list(end.atlas_um)}"
+        )
+        sentence = f"pairs[{index}]: the atlas endpoint {given} is off the atlas"
+        if near is not None and isinstance(end, PicturePoint) and held.panel is not None:
+            px, py = held.panel.from_native(near)
+            sentence += f"; the nearest point inside is ({px:.0f}, {py:.0f})"
+        elif near is not None and isinstance(end, AtlasPoint):
+            um = np.round(cut.points_um([near]).reshape(3), 1).tolist()
+            sentence += f"; the nearest point inside is atlas_um {um}"
         sentences.append(sentence + ".")
     raise RefusedError(
-        " ".join(sentences) + " Nothing was written. Send the pairs again with each atlas "
-        "endpoint at the point inside the atlas given above; for a pair on the outline, put "
-        "the atlas endpoint on the drawn border or just inside it.",
-        pairs=[label for label, _end in outside],
+        " ".join(sentences) + " Nothing was written: send the pairs again with each atlas "
+        "endpoint inside the atlas (on the drawn border, or just inside it, for the outline).",
+        pairs=[f"pairs[{index}]" for index, _end in outside],
     )
 
 
@@ -299,31 +268,35 @@ def set_landmarks(
     applying no deformation; ``delete=["all"]`` clears them; with neither nothing is written."""
     if list(delete) not in ([], [DELETE_ALL]):
         raise RefusedError(
-            f'delete is ["{DELETE_ALL}"] or nothing: pairs is the section\'s whole list, '
-            "so a pair is deleted by sending the list without it."
+            f'delete is ["{DELETE_ALL}"] or nothing: pairs is the whole list, so a pair is '
+            "deleted by sending the list without it."
         )
     record = named_section(job.state, section)
     if not (pairs or delete):
-        return LandmarksEdited(record.id, False, (), {}, record.pairs)
+        return LandmarksEdited(
+            section=record.id,
+            written=False,
+            changed=(),
+            atlas_endpoint_regions={},
+            pairs=record.pairs,
+        )
     placed: list[tuple[Placed[PicturePoint | AtlasPoint], Placed[PicturePoint | FilePoint]]] = []
     for index, given in enumerate(pairs):
-        label = f"pairs[{index}]"
         if set(given) != {"atlas", "section"}:
             raise RefusedError(
-                f"{label}: a pair is its atlas and section endpoints, no more; pairs is the "
-                "section's whole list, so send every pair with both endpoints."
+                f"pairs[{index}]: a pair is its atlas and section endpoints, no more; pairs is "
+                "the whole list, so send every pair with both."
             )
-        atlas = _atlas_end(job, workspace, record, given["atlas"], f"{label}, atlas endpoint")
-        tissue = _section_end(
-            job, workspace, record, given["section"], f"{label}, section endpoint"
-        )
-        placed.append((atlas, tissue))
+        here = f"pairs[{index}], atlas endpoint"
+        atlas = _atlas_end(job, workspace, record, given["atlas"], here)
+        here = f"pairs[{index}], section endpoint"
+        placed.append((atlas, _section_end(job, workspace, record, given["section"], here)))
     plane = PairPlane.of(job.state, record)
     regions: dict[str, str] = {}
     if placed:
         cut = _cut(workspace, plane)
         annotation = cut.sample(ANNOTATION)
-        _refuse_outside(cut, annotation, [(f"pairs[{i}]", a) for i, (a, _) in enumerate(placed)])
+        _refuse_outside(cut, annotation, [atlas for atlas, _tissue in placed])
         structures = workspace.atlas.structures
         for index, (atlas, _tissue) in enumerate(placed):
             label = _label_at(annotation, atlas.xy)
@@ -343,7 +316,13 @@ def set_landmarks(
     )
     current = Landmarks(next_id=len(made) + 1, pairs=made) if made else None
     written = job.set_section(record.id, landmarks=current)
-    return LandmarksEdited(record.id, written, tuple(p.id for p in made), regions, made)
+    return LandmarksEdited(
+        section=record.id,
+        written=written,
+        changed=tuple(p.id for p in made),
+        atlas_endpoint_regions=regions,
+        pairs=made,
+    )
 
 
 @dataclass(frozen=True)
@@ -375,17 +354,86 @@ def _mesh(
             ", ".join("a fixed corner" if i < 4 else names[i - 4] for i in group)
             for group in exc.vertices[:6]
         )
-        message = (
-            f"Pairs with the same section point cannot be triangulated ({groups}). Move one "
-            "section endpoint of each group, or leave one pair out, then apply again."
+        problem = (
+            f"pairs with one section point ({groups})"
             if exc.repeated
-            else f"The section points of {groups} lie on one line, a zero-area triangle. Move "
-            "one of those section endpoints off the line, or leave one pair out, then apply again."
+            else f"section points on one line ({groups}), a zero-area triangle"
         )
         raise RefusedError(
-            message,
+            f"The pairs cannot be triangulated: {problem}. Move one of those section endpoints, "
+            "or leave one pair out, then apply again.",
             pairs=sorted({names[i - 4] for group in exc.vertices for i in group if i >= 4}),
         ) from exc
+
+
+@dataclass(frozen=True)
+class _Below:
+    """The deformation a landmark warp goes on (its steps, records and the record itself) and
+    the section's current one."""
+
+    steps: tuple[Step, ...]
+    records: tuple[str, ...]
+    previous: DeformableRecord | None
+    current: DeformableRecord | None
+
+
+def _below(job: Job, record: SectionRecord) -> _Below:
+    """What the warp composes onto: the current deformation, or the one a landmark warp it holds
+    was built on (which it replaces)."""
+    held = record.deformation
+    current = job.deformations.current(job.state, record)
+    if held is None:
+        return _Below((), (), current, current)
+    if current is None:
+        raise RefusedError(
+            "The current deformation cannot be read; write the section a new one first."
+        )
+    if held.landmark is None:
+        return _Below(held.steps, held.records, current, current)
+    records = held.records[1:]
+    previous = job.deformations.get(record.id, records[0]) if records else None
+    if records and previous is None:
+        raise RefusedError(
+            f"{record.id}: the deformation its landmark warp was built on is not saved; write the "
+            "section a new deformation first."
+        )
+    return _Below(held.steps[:-1], records, previous, current)
+
+
+def _warp(
+    job: Job, workspace: Workspace, record: SectionRecord, below: _Below
+) -> tuple[DeformableRecord, PiecewiseAffine, tuple[int, int]]:
+    """The landmark warp's record over the section's frame, its mesh and the frame's size."""
+    pairs = record.pairs
+    frame = section_frame(job.state, workspace, record)
+    size, mm = frame.fixed_size, frame.spacing_mm
+    turn = AffineTransform(orientation_fractions(record.rotation_deg, flip=record.flip))
+    source = turn.transform_points([p.section_fraction_xy for p in pairs]) * size - 0.5
+    to_pixels = AffineTransform(frame.placement.plane_to_pixels(mm))
+    target = to_pixels.transform_points([p.atlas_native_xy for p in pairs])
+    previous = below.previous
+    if previous is not None:
+        target += sample_field(previous.inverse_field_mm, target) / previous.mm_per_px
+    mesh = _mesh([p.id for p in pairs], source, target, size)
+    forward_mm, inverse_mm = mesh_fields(mesh, size, mm)
+    if not (np.isfinite(forward_mm).all() and np.isfinite(inverse_mm).all()):
+        raise ValueError("The mesh does not cover the full section frame")
+    triangles = {
+        "source_xy": mesh.source.tolist(),
+        "target_xy": mesh.target.tolist(),
+        "simplices": mesh.simplices.tolist(),
+    }
+    result = landmark_record(
+        workspace.atlas,
+        frame,
+        (forward_mm, inverse_mm),
+        method=METHOD,
+        inverse_source="exact inverse on the same landmark triangles",
+        facts={"mesh": triangles},
+        previous=previous,
+        damage=damage_on_plane(job.state, workspace, record, frame),
+    )
+    return result, mesh, size
 
 
 def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> LandmarksApplied:
@@ -396,88 +444,47 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
     names = tuple(pair.id for pair in pairs)
     if len(pairs) < 3:
         raise RefusedError(
-            f"{record.id} has {len(pairs)} saved pair(s); at least three corresponding pairs are "
-            "required (set_landmarks writes them); add pairs, then apply again."
+            f"{record.id} has {len(pairs)} pair(s); a triangulation needs three (set_landmarks)."
         )
     if stale_ids := [pair.id for pair in pairs if stale(job.state, record, pair)]:
         raise RefusedError(
-            f"Pairs {', '.join(stale_ids)} were placed against an earlier atlas plane of "
-            f"{record.id}. Draw its current atlas plane with look, then send the section's pairs "
-            "again with set_landmarks, their atlas endpoints placed on that plane.",
+            f"Pairs {', '.join(stale_ids)} were placed on an earlier atlas plane of {record.id}: "
+            "send them again with set_landmarks, the atlas endpoints on a new look of its plane.",
             pairs=stale_ids,
         )
     revision = digest([[p.id, p.atlas_native_xy, p.section_fraction_xy] for p in pairs])
     held = record.deformation
     applied = None if held is None else held.landmark
     if held is not None and applied is not None and applied.revision == revision:
-        return LandmarksApplied(record.id, False, names, held.summary, applied.folds)
+        return LandmarksApplied(
+            section=record.id,
+            written=False,
+            built_from=names,
+            summary=held.summary,
+            folds=applied.folds,
+        )
     if record.transform is None:
         raise RefusedError(workspace.settings.missing_transform)
-    current = job.deformations.current(job.state, record)
-    if held is not None and current is None:
-        raise RefusedError(
-            "The current deformation cannot be read; write the section a new one first."
-        )
-    steps: tuple[Step, ...] = ()
-    records: tuple[str, ...] = ()
-    previous = current
-    if held is not None:
-        steps, records = held.steps, held.records
-    if held is not None and applied is not None:
-        steps, records = held.steps[:-1], held.records[1:]
-        previous = job.deformations.get(record.id, records[0]) if records else None
-        if records and previous is None:
-            raise RefusedError(
-                f"{record.id}: the deformation its landmark warp was built on is not saved; "
-                "write the section a new deformation first."
-            )
+    below = _below(job, record)
     try:
-        frame = section_frame(job.state, workspace, record)
-        size, mm = frame.fixed_size, frame.spacing_mm
-        turn = AffineTransform(orientation_fractions(record.rotation_deg, flip=record.flip))
-        source = turn.transform_points([p.section_fraction_xy for p in pairs]) * size - 0.5
-        to_pixels = AffineTransform(frame.placement.plane_to_pixels(mm))
-        target = to_pixels.transform_points([p.atlas_native_xy for p in pairs])
-        if previous is not None:
-            target += sample_field(previous.inverse_field_mm, target) / previous.mm_per_px
-        mesh = _mesh(names, source, target, size)
-        forward_mm, inverse_mm = mesh_fields(mesh, size, mm)
-        if not (np.isfinite(forward_mm).all() and np.isfinite(inverse_mm).all()):
-            raise ValueError("The mesh does not cover the full section frame")
-        result = landmark_record(
-            workspace.atlas,
-            frame,
-            (forward_mm, inverse_mm),
-            method=METHOD,
-            inverse_source="exact inverse on the same landmark triangles",
-            facts={
-                "mesh": {
-                    "source_xy": mesh.source.tolist(),
-                    "target_xy": mesh.target.tolist(),
-                    "simplices": mesh.simplices.tolist(),
-                }
-            },
-            previous=previous,
-            damage=damage_on_plane(job.state, workspace, record, frame),
-        )
+        result, mesh, size = _warp(job, workspace, record, below)
     except (ValueError, OSError) as exc:
         raise RefusedError(str(exc)) from exc
-    folded = tuple(
-        tuple(names[i - 4] for i in sorted(tri) if i >= 4) for tri in mesh.folded_triangles()
-    )
+    triangles: list[list[int]] = mesh.folded_triangles().tolist()
+    folded = tuple(tuple(names[i - 4] for i in sorted(tri) if i >= 4) for tri in triangles)
     folds = None
     if folded:
         yy, xx = np.indices((size[1], size[0]), dtype=float)
-        grid = np.stack([xx, yy], -1)
-        folds = Folds(area_fraction=round(mesh.folded_fraction(grid), 5), triangles=folded)
+        fraction = mesh.folded_fraction(np.stack([xx, yy], -1))
+        folds = Folds(area_fraction=round(fraction, 5), triangles=folded)
     linear = record_store.linear_key(job.state, record)
-    key = digest({"landmarks": revision, "linear": linear, "previous": records[:1]})
+    key = digest({"landmarks": revision, "linear": linear, "previous": below.records[:1]})
     job.deformations.put(key, result)
     job.deformations.save(record.id, key, result)
-    numbers = record_store.summary(result, current)
+    numbers = record_store.summary(result, below.current)
     step = Step(
         method=METHOD,
-        start="linear" if previous is None else "current",
+        start="linear" if below.previous is None else "current",
         settings={"landmark_count": len(pairs)},
     )
     job.set_section(
@@ -485,8 +492,8 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         deformation=DeformationRef(
             key=key,
             linear_key=linear,
-            steps=(*steps, step),
-            records=(record_store.folder_name(key), *records),
+            steps=(*below.steps, step),
+            records=(record_store.folder_name(key), *below.records),
             summary=numbers,
             inverse_source=result.inverse_source,
             landmark=LandmarkWarp(revision=revision, folds=folds),
@@ -498,6 +505,6 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         built_from=names,
         summary=numbers,
         folds=folds,
-        composed=previous is not None,
+        composed=below.previous is not None,
         replaced=applied is not None,
     )

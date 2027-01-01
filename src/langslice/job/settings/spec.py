@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Callable, Mapping, Sequence
-from typing import Annotated, Any, Literal, cast, get_args
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Annotated, Literal, cast, get_args
 
 from pydantic import (
     AllowInfNan,
@@ -22,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic import Strict as StrictValue
+from typing_extensions import TypedDict, Unpack
 
 from langslice.core.atlas.regions import UNSIDED_PLANE, split_side
 from langslice.core.sections.cells import cell_channels
@@ -36,27 +38,30 @@ RETIRED_SETTINGS = frozenset(
 )
 """Settings an older ``job.json`` may hold that no longer exist, read past."""
 RETIRED_TASK_SETTINGS: dict[str, frozenset[str]] = {"position": frozenset({"playbook", "notes"})}
-
 ALL_TASKS: tuple[Task, ...] = get_args(Task)
-
 DEFAULT_ATLAS = "allen_mouse_25um"
-
 NO_TRANSFORM = "A written affine transform is required: give the section a transform first"
 NO_TRANSFORM_LINEAR_OFF = (
-    "A written affine transform is required, and Linear is off for this job, "
-    "so nothing here writes one. Supply the in-plane transforms with the job "
-    "(inputs.transforms), or "
-    "switch Linear on (task transform) and write the section's transform first."
+    "A written affine transform is required, and Linear is off for this job, so nothing here "
+    "writes one. Supply the in-plane transforms with the job (inputs.transforms), or switch "
+    "Linear on (task transform) and write the section's transform first."
 )
 AFFINE_NUMBERS = 6
+REGISTRATION_SUPPLIES = ("positions", "transforms", "angles", "orientation")
+"""The inputs a registration file supplies for every section."""
 
-Finite = Annotated[float, StrictValue(), AllowInfNan(False)]
-Micrometres = Annotated[float, StrictValue(), AllowInfNan(False), Field(gt=0)]
+Finite = Annotated[float, StrictValue(), AllowInfNan(allow_inf_nan=False)]
+Micrometres = Annotated[float, StrictValue(), AllowInfNan(allow_inf_nan=False), Field(gt=0)]
+
+
+def absolute_path(path: str | os.PathLike[str]) -> str:
+    """*path* made absolute and normalized, ``~`` expanded."""
+    return os.path.normpath(Path(path).expanduser().absolute())
 
 
 class Strict(BaseModel):
-    """What every model of the settings shares: no unknown key, no change
-    after it is made, and a value of the type it is declared as."""
+    """What every model of the settings shares: no unknown key, no change after it is made, and
+    a value of the type it is declared as."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
@@ -85,10 +90,6 @@ class Angles(Strict):
     yaw: Finite = 0.0
 
 
-def _is_none(value: object) -> bool:
-    return value is None
-
-
 def _turn(value: object) -> object:
     if isinstance(value, int | float) and not isinstance(value, bool) and value % 1 == 0:
         return int(value) % 360
@@ -98,10 +99,8 @@ def _turn(value: object) -> object:
 class Orientation(Strict):
     """A host's orientation of one section; a part left out stays as it is."""
 
-    flip: StrictBool | None = Field(default=None, exclude_if=_is_none)
-    rotation_deg: Annotated[Literal[0, 90, 180, 270] | None, BeforeValidator(_turn)] = Field(
-        default=None, exclude_if=_is_none
-    )
+    flip: StrictBool | None = None
+    rotation_deg: Annotated[Literal[0, 90, 180, 270] | None, BeforeValidator(_turn)] = None
 
 
 def _affine(value: object) -> object:
@@ -112,12 +111,13 @@ def _affine(value: object) -> object:
         return {key: entry for key, entry in held.items() if key != "mirrored"}
     if not isinstance(value, list | tuple):
         return value
+    given = cast("Sequence[object]", value)
     numbers = [
         float(n)
-        for n in cast("Sequence[object]", value)
+        for n in given
         if isinstance(n, int | float) and not isinstance(n, bool) and math.isfinite(n)
     ]
-    if len(numbers) != AFFINE_NUMBERS or len(cast("Sequence[object]", value)) != AFFINE_NUMBERS:
+    if len(numbers) != AFFINE_NUMBERS or len(given) != AFFINE_NUMBERS:
         raise ValueError("a transform is six finite numbers [a, b, tx, c, d, ty] or a record")
     return {"kind": "interactive", "params": numbers}
 
@@ -131,16 +131,12 @@ def _region_entry(value: object) -> object:
 
 
 def _no_angles(value: object) -> object:
-    empty = isinstance(value, Mapping) and not cast("Mapping[object, object]", value)
-    return None if empty else value
+    return None if value == {} else value
 
 
 def _angles_form(value: object) -> str:
-    if isinstance(value, Mapping):
-        entries = cast("Mapping[object, object]", value).values()
-        if any(isinstance(item, Mapping | Angles) for item in entries):
-            return "sections"
-    return "stack"
+    entries = cast("Mapping[object, object]", value).values() if isinstance(value, Mapping) else ()
+    return "sections" if any(isinstance(item, Mapping | Angles) for item in entries) else "stack"
 
 
 StackAngles = Annotated[
@@ -150,11 +146,6 @@ StackAngles = Annotated[
 """Cutting angles for the whole stack, or each section's own; an empty mapping is none."""
 Affine = Annotated[StoredAffine, BeforeValidator(_affine)]
 RegionEntry = Annotated[str, BeforeValidator(_region_entry)]
-CellsEntry = dict[str, JsonValue]
-
-
-def _given() -> Any:
-    return Field(default=None, exclude_if=_is_none)
 
 
 class Inputs(BaseModel):
@@ -168,20 +159,20 @@ class Inputs(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    order: list[str] | None = _given()
-    positions: dict[str, Finite] | None = _given()
-    angles: Annotated[StackAngles | None, BeforeValidator(_no_angles)] = _given()
-    orientation: dict[str, Orientation] | None = _given()
-    transforms: dict[str, Affine] | None = _given()
-    damaged: dict[str, str] | None = _given()
-    damaged_regions: dict[str, list[RegionEntry]] | None = _given()
-    pixel_size_um: Micrometres | dict[str, Micrometres] | None = _given()
-    channel_names: list[str] | None = _given()
-    cells: list[CellsEntry] | None = _given()
+    order: list[str] | None = None
+    positions: dict[str, Finite] | None = None
+    angles: Annotated[StackAngles | None, BeforeValidator(_no_angles)] = None
+    orientation: dict[str, Orientation] | None = None
+    transforms: dict[str, Affine] | None = None
+    damaged: dict[str, str] | None = None
+    damaged_regions: dict[str, list[RegionEntry]] | None = None
+    pixel_size_um: Micrometres | dict[str, Micrometres] | None = None
+    channel_names: list[str] | None = None
+    cells: list[dict[str, JsonValue]] | None = None
 
     @field_validator("cells", mode="after")
     @classmethod
-    def _cells_read(cls, value: list[CellsEntry] | None) -> list[CellsEntry] | None:
+    def _cells_read(cls, value: list[dict[str, JsonValue]] | None) -> object:
         cell_channels(value)
         return value
 
@@ -205,10 +196,27 @@ class Inputs(BaseModel):
 
     def to_json(self) -> dict[str, JsonValue]:
         """The inputs as ``job.json`` holds them: the given keys only."""
-        return cast("dict[str, JsonValue]", self.model_dump(mode="json"))
+        return cast("dict[str, JsonValue]", self.model_dump(mode="json", exclude_none=True))
 
 
-INPUT_KEYS: tuple[str, ...] = tuple(Inputs.model_fields)
+class SpecSettings(TypedDict, total=False):
+    """:meth:`JobSpec.make`'s settings: :class:`JobSpec` fields, and the inputs ``positions``,
+    ``transforms``, ``angles``, ``orientation`` and ``pixel_size_um`` named on their own."""
+
+    tasks: Sequence[Task] | None
+    job_dir: str | os.PathLike[str] | None
+    atlas: str
+    plane: Plane
+    facts: Sequence[str]
+    images: Mapping[str, str]
+    position: PositionSpec
+    resume: bool
+    inputs: Mapping[str, object] | Inputs
+    positions: Mapping[str, float]
+    transforms: Mapping[str, object]
+    angles: Mapping[str, object]
+    orientation: Mapping[str, Mapping[str, object]]
+    pixel_size_um: float | Mapping[str, float]
 
 
 class JobSpec(Strict):
@@ -219,14 +227,14 @@ class JobSpec(Strict):
     (``position``) and ``resume`` (False starts over)."""
 
     image_folder: str
-    images: dict[str, str] = Field(default_factory=dict)
+    images: dict[str, str] = Field(default_factory=dict[str, str])
     tasks: list[Task] = Field(default_factory=lambda: list(ALL_TASKS))
     atlas: str = DEFAULT_ATLAS
     plane: Plane = "coronal"
-    facts: list[str] = Field(default_factory=list)
-    inputs: Inputs = Field(default_factory=lambda: Inputs())
-    job_dir: str | None = Field(default=None, exclude_if=_is_none)
-    position: PositionSpec = Field(default_factory=lambda: PositionSpec())
+    facts: list[str] = Field(default_factory=list[str])
+    inputs: Inputs = Field(default_factory=Inputs)
+    job_dir: str | None = None
+    position: PositionSpec = Field(default_factory=PositionSpec)
     resume: bool = True
 
     @model_validator(mode="after")
@@ -246,7 +254,7 @@ class JobSpec(Strict):
         return task in self.tasks
 
     def image_settings(self) -> ImageSettings:
-        """Return the settings of this job the core reads (:class:`ImageSettings`)."""
+        """The settings of this job the core reads."""
         stack_um, file_um = self.inputs.pixel_sizes()
         names = self.inputs.channel_names
         return ImageSettings(
@@ -255,59 +263,49 @@ class JobSpec(Strict):
             stack_pixel_size_um=stack_um,
             file_pixel_sizes_um=file_um,
             channel_names=None if names is None else tuple(names),
-            missing_transform=self.missing_transform(),
+            missing_transform=NO_TRANSFORM if self.has("transform") else NO_TRANSFORM_LINEAR_OFF,
             cell_channels=cell_channels(self.inputs.cells),
         )
-
-    def missing_transform(self) -> str:
-        """Return what a fit says of a section with no written transform (:data:`NO_TRANSFORM`)."""
-        if self.has("transform"):
-            return NO_TRANSFORM
-        return NO_TRANSFORM_LINEAR_OFF
 
     @property
     def thickness_mm(self) -> float | None:
         value = self.position.thickness_um
-        return value / 1000.0 if value is not None else None
+        return None if value is None else value / 1000.0
 
     @property
     def interval_mm(self) -> float | None:
         value = self.position.interval_um
-        return value / 1000.0 if value is not None else None
+        return None if value is None else value / 1000.0
 
     @property
     def start_mm(self) -> float | None:
         """The first section's initial position (``position.start_mm``)."""
         value = self.position.start_mm
-        return float(value) if value is not None else None
+        return None if value is None else float(value)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, JsonValue]:
         """The spec as ``job.json`` holds it: JSON values, settings never given left out."""
-        return self.model_dump(mode="json")
+        return cast("dict[str, JsonValue]", self.model_dump(mode="json", exclude_none=True))
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> JobSpec:
+    def from_dict(cls, data: Mapping[str, object]) -> JobSpec:
         """Rebuild from :meth:`to_dict` output, reading past retired settings; ``ValueError``
         names each problem in a sentence."""
         kept = {key: value for key, value in data.items() if key not in RETIRED_SETTINGS}
         for task, retired in RETIRED_TASK_SETTINGS.items():
-            held = kept.get(task)
-            if isinstance(held, dict):
-                task_settings = cast("dict[str, Any]", held)
-                kept[task] = {
-                    key: value for key, value in task_settings.items() if key not in retired
-                }
+            if isinstance(held := kept.get(task), dict):
+                task_settings = cast("dict[str, object]", held)
+                kept[task] = {k: v for k, v in task_settings.items() if k not in retired}
         try:
             return cls.model_validate(kept)
         except ValidationError as exc:
             raise ValueError(said_problems(exc, "job setting")) from None
 
-    def with_changes(self, **updates: Any) -> JobSpec:
-        """A spec like this one with *updates* (``inputs=...``), checked as a new spec is."""
-        changed = {
-            key: value.to_json() if isinstance(value, Inputs) else value
-            for key, value in updates.items()
-        }
+    def with_changes(
+        self, *, inputs: Mapping[str, object] | None = None, **updates: object
+    ) -> JobSpec:
+        """A spec like this one with *updates* and *inputs*, checked as a new spec is."""
+        changed = updates if inputs is None else {**updates, "inputs": inputs}
         return self.from_dict({**self.to_dict(), **changed})
 
     @classmethod
@@ -315,49 +313,48 @@ class JobSpec(Strict):
         cls,
         image_folder: str | os.PathLike[str],
         *,
-        tasks: Sequence[str] | None = None,
-        inputs: Mapping[str, Any] | Inputs | None = None,
         registration: bool = False,
-        job_dir: str | os.PathLike[str] | None = None,
-        progress: Callable[[Any], None] | None = None,
-        **settings: Any,
+        **settings: Unpack[SpecSettings],
     ) -> JobSpec:
         """The spec of a new job, the one way every door makes it (``ValueError``). With
         *registration* a linear registration will be imported, so inputs that place sections
         are refused; *tasks* None takes :func:`default_tasks`. A folder of slides with no
         ``images`` lists each slide's sections converted into the job folder."""
-        folder = _absolute(image_folder)
-        if not settings.get("images") and os.path.isdir(folder):
+        folder = absolute_path(image_folder)
+        job_dir = settings.pop("job_dir", None)
+        tasks = settings.pop("tasks", None)
+        named = {
+            "positions": settings.pop("positions", None),
+            "transforms": settings.pop("transforms", None),
+            "angles": settings.pop("angles", None),
+            "orientation": settings.pop("orientation", None),
+            "pixel_size_um": settings.pop("pixel_size_um", None),
+        }
+        held = settings.pop("inputs", None)
+        given = held.to_json() if isinstance(held, Inputs) else dict(held or {})
+        supplied = read_inputs({**given, **{k: v for k, v in named.items() if v is not None}})
+        if not settings.get("images") and Path(folder).is_dir():
             from langslice.job.converting import folder_images
 
-            listed = folder_images(folder, job_dir, progress=progress)
-            if listed:
-                settings = {**settings, "images": listed}
-        supplied = read_inputs(inputs)
-        if registration:
-            clashes = [key for key in REGISTRATION_SUPPLIES if getattr(supplied, key)]
-            if clashes:
-                raise ValueError(
-                    "A registration file supplies every section's position, cutting angles, "
-                    f"orientation and transform; it cannot be combined with {clashes}"
-                )
-        return cls.from_dict(
-            {
-                **settings,
-                "image_folder": folder,
-                "tasks": list(tasks)
-                if tasks is not None
-                else default_tasks(
-                    folder, supplied, registration=registration, names=settings.get("images")
-                ),
-                "inputs": supplied.to_json(),
-                **({} if job_dir is None else {"job_dir": _absolute(job_dir)}),
-            }
-        )
-
-
-REGISTRATION_SUPPLIES = ("positions", "transforms", "angles", "orientation")
-"""The inputs a registration file supplies for every section."""
+            if listed := folder_images(folder, job_dir):
+                settings["images"] = listed
+        if registration and (clashes := [k for k in REGISTRATION_SUPPLIES if getattr(supplied, k)]):
+            raise ValueError(
+                "A registration file supplies every section's position, cutting angles, "
+                f"orientation and transform; it cannot be combined with {clashes}"
+            )
+        if tasks is None:
+            names = settings.get("images")
+            tasks = default_tasks(folder, supplied, registration=registration, names=names)
+        made: dict[str, object] = {
+            **settings,
+            "image_folder": folder,
+            "tasks": list(tasks),
+            "inputs": supplied.to_json(),
+        }
+        if job_dir is not None:
+            made["job_dir"] = absolute_path(job_dir)
+        return cls.from_dict(made)
 
 
 def said_problems(exc: ValidationError, what: str, within: str = "") -> str:
@@ -371,26 +368,19 @@ def said_problems(exc: ValidationError, what: str, within: str = "") -> str:
     )
     said = [f"Unknown {what}(s) {unknown}"] if unknown else []
     for problem in problems:
-        if problem["type"] == "extra_forbidden":
-            continue
-        place = within + ".".join(str(part) for part in problem["loc"])
-        text = problem["msg"].removeprefix("Value error, ")
-        said.append(f"{place}: {text}" if place else text)
+        if problem["type"] != "extra_forbidden":
+            place = within + ".".join(str(part) for part in problem["loc"])
+            text = problem["msg"].removeprefix("Value error, ")
+            said.append(f"{place}: {text}" if place else text)
     return "; ".join(said)
 
 
-def read_inputs(inputs: Mapping[str, Any] | Inputs | None) -> Inputs:
+def read_inputs(inputs: Mapping[str, object] | None) -> Inputs:
     """*inputs* checked as :class:`Inputs`; ``ValueError`` names each wrong entry."""
-    if isinstance(inputs, Inputs):
-        return inputs
     try:
         return Inputs.model_validate(dict(inputs or {}))
     except ValidationError as exc:
         raise ValueError(said_problems(exc, "inputs key", "inputs.")) from None
-
-
-def _absolute(path: str | os.PathLike[str]) -> str:
-    return os.path.abspath(os.path.expanduser(os.fspath(path)))
 
 
 def default_tasks(
@@ -399,20 +389,19 @@ def default_tasks(
     *,
     registration: bool = False,
     names: Mapping[str, str] | None = None,
-) -> list[str]:
+) -> list[Task]:
     """Every task unless the inputs settle it: ``position`` is off when ``inputs.positions``
     names every section, ``transform`` when ``inputs.transforms`` does; a *registration* leaves
     only ``nonlinear``. *names* are the job's listed section images, when it lists them."""
     if registration:
         return ["nonlinear"]
     sections: set[str] = set(names or {})
-    if not sections and os.path.isdir(image_folder):
+    if not sections and Path(image_folder).is_dir():
         from langslice.core.sections.discovery import discover_slices
 
-        sections = {os.path.basename(path) for path in discover_slices(os.fspath(image_folder))}
-
-    def supplied(key: str) -> bool:
-        return bool(sections) and sections <= inputs.named(key)
-
-    settled = {"position": supplied("positions"), "transform": supplied("transforms")}
-    return [task for task in ALL_TASKS if not settled.get(task, False)]
+        sections = {Path(path).name for path in discover_slices(os.fspath(image_folder))}
+    settled = {
+        "position": bool(sections) and sections <= inputs.named("positions"),
+        "transform": bool(sections) and sections <= inputs.named("transforms"),
+    }
+    return [task for task in ALL_TASKS if not settled.get(task)]

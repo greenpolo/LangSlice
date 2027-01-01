@@ -5,21 +5,23 @@ the target's voxel grid; VisuAlign markers are counted, never imported."""
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+
+from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from langslice.job.exports.quint import base_name, section_number
 
 COPY_NUMBER = re.compile(r"_s\d+$")
+JSON_OBJECT: TypeAdapter[dict[str, JsonValue]] = TypeAdapter(dict[str, JsonValue])
+JSON_LIST: TypeAdapter[list[JsonValue]] = TypeAdapter(list[JsonValue])
 
 
-class AmbiguousMatch(ValueError):
+class AmbiguousMatchError(ValueError):
     """The file's entries cannot be matched to the job's sections one to one."""
 
 
@@ -48,31 +50,34 @@ class RegistrationFile:
     entries: list[RegistrationEntry]
 
 
-def _number(value: Any) -> float | None:
+def _number(value: JsonValue) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except ValueError:
         return None
     return number if math.isfinite(number) else None
 
 
-def _entry(row: dict[str, Any]) -> RegistrationEntry:
-    numbers = [_number(value) for value in row.get("anchoring") or []]
-    anchoring = tuple(cast("list[float]", numbers))
-    good = len(numbers) == 9 and None not in numbers
-    problem = None if good else "the anchoring is not nine finite numbers"
-    if row.get("anchoring") is None:
-        problem = "no anchoring"
-    width, height, nr = (_number(row.get(key)) for key in ("width", "height", "nr"))
-    size = (
-        None
-        if not (width and height and width > 0 and height > 0)
-        else (round(width), round(height))
+def _entry(row: dict[str, JsonValue]) -> RegistrationEntry:
+    given = row.get("anchoring")
+    numbers = [_number(value) for value in given] if isinstance(given, list) else []
+    anchoring = tuple(number for number in numbers if number is not None)
+    good = len(anchoring) == len(numbers) == 9
+    problem = (
+        "no anchoring"
+        if given is None
+        else None
+        if good
+        else "the anchoring is not nine finite numbers"
     )
+    width, height, nr = (_number(row.get(key)) for key in ("width", "height", "nr"))
+    sized = width is not None and height is not None and width > 0 and height > 0
     return RegistrationEntry(
         filename=str(row.get("filename", "")),
         nr=None if nr is None else round(nr),
-        size=size,
+        size=(round(width), round(height)) if sized and width and height else None,
         anchoring=anchoring if good else None,
         markers=bool(row.get("markers")),
         problem=problem,
@@ -84,14 +89,11 @@ def read_registration(path: str | os.PathLike[str]) -> RegistrationFile:
     ``quicknii-json``); ``ValueError`` for a file that is not one."""
     text = str(path)
     try:
-        data = json.loads(Path(text).read_text(encoding="utf-8-sig"))
-    except ValueError as exc:
-        raise ValueError(f"{text}: not JSON") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("slices"), list):
-        raise ValueError(f"{text}: not a QUINT (QuickNII/VisuAlign/DeepSlice) JSON")
-    held = cast("dict[str, Any]", data)
-    rows = cast("list[object]", held["slices"])
-    entries = [_entry(cast("dict[str, Any]", row)) for row in rows if isinstance(row, dict)]
+        held = JSON_OBJECT.validate_json(Path(text).read_bytes().removeprefix(b"\xef\xbb\xbf"))
+        rows = JSON_LIST.validate_python(held.get("slices"))
+    except ValidationError as exc:
+        raise ValueError(f"{text}: not a QUINT (QuickNII/VisuAlign/DeepSlice) JSON") from exc
+    entries = [_entry(row) for row in rows if isinstance(row, dict)]
     target, aligner = held.get("target"), held.get("aligner")
     return RegistrationFile(
         path=text,
@@ -106,16 +108,16 @@ def _stem(name: str) -> str:
     return Path(base_name(name)).stem.casefold()
 
 
+def _same_number(name: str, section: str) -> bool:
+    number = section_number(name)
+    return number is not None and number == section_number(section)
+
+
 RULES: tuple[tuple[str, Callable[[str, str], bool]], ...] = (
     ("exact", lambda name, section: base_name(name) == section),
     ("stem", lambda name, section: _stem(name) == _stem(section)),
     ("export copy", lambda name, section: COPY_NUMBER.sub("", _stem(name)) == _stem(section)),
-    (
-        "section number",
-        lambda name, section: (
-            section_number(name) is not None and section_number(name) == section_number(section)
-        ),
-    ),
+    ("section number", _same_number),
 )
 """How an entry's last path component matches a section, tried in order: the same name; the
 same stem ignoring case; the stem of an export copy (``_sNNN`` dropped); the one ``_sNNN``
@@ -124,14 +126,15 @@ number."""
 
 def match_sections(names: Sequence[str], section_ids: Iterable[str]) -> dict[int, tuple[str, str]]:
     """Entry index -> ``(section id, rule)``; the first rule that finds anything wins.
-    :class:`AmbiguousMatch` when an entry matches two sections, or two entries one section."""
+    :class:`AmbiguousMatchError` when an entry matches two sections, or two entries one
+    section."""
     ids = list(section_ids)
     matched: dict[int, tuple[str, str]] = {}
     for index, name in enumerate(names):
         for rule, test in RULES:
             hits = [section for section in ids if test(name, section)]
             if len(hits) > 1:
-                raise AmbiguousMatch(f"{name!r} matches several sections by {rule}: {hits}")
+                raise AmbiguousMatchError(f"{name!r} matches several sections by {rule}: {hits}")
             if hits:
                 matched[index] = (hits[0], rule)
                 break
@@ -139,7 +142,7 @@ def match_sections(names: Sequence[str], section_ids: Iterable[str]) -> dict[int
     for index, (section, _rule) in matched.items():
         taken.setdefault(section, []).append(names[index])
     if doubles := {section: found for section, found in taken.items() if len(found) > 1}:
-        raise AmbiguousMatch(
+        raise AmbiguousMatchError(
             "several entries match one section: "
             + "; ".join(f"{section}: {found}" for section, found in sorted(doubles.items()))
         )

@@ -14,7 +14,7 @@ from langslice.job.project import (
     SEARCH_OFF,
     Project,
     ProjectBrain,
-    StaleProject,
+    StaleProjectError,
     add_images,
     add_unsorted,
     assign,
@@ -171,7 +171,7 @@ def test_a_write_from_a_stale_read_is_refused(tmp_path: Path) -> None:
     folder = tmp_path / "Exp"
     first = new_project(folder)
     write_project(folder, first.model_copy(update={"instructions": "the window's edit"}))
-    with pytest.raises(StaleProject, match="read it again"):
+    with pytest.raises(StaleProjectError, match="read it again"):
         write_project(folder, first.model_copy(update={"instructions": "the agent's edit"}))
     assert read_project(folder).instructions == "the window's edit"
 

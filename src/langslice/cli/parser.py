@@ -13,9 +13,8 @@ import langslice
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from langslice.cli.job.calls import add_job_parser
-    from langslice.cli.project import add_project_parser
-    from langslice.cli.transcripts import add_parser as add_session_end_parser
+    from langslice.cli import project, transcripts
+    from langslice.cli.job import calls
     from langslice.gui.window import TABS
 
     parser = argparse.ArgumentParser(
@@ -23,8 +22,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("version", help="Print version info")
-    add_job_parser(commands)
-    add_project_parser(commands)
+    raw = argparse.RawDescriptionHelpFormatter
+    calls.add_job_parser(commands.add_parser("job", help=calls.HELP, formatter_class=raw))
+    project.add_project_parser(
+        commands.add_parser("project", help=project.HELP, formatter_class=raw)
+    )
     gui = commands.add_parser(
         "gui",
         help="Open the LangSlice window: projects, their setup, and the agent viewer",
@@ -65,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="The host that starts this server, when it needs pictures of its own "
         "(antigravity: smaller JPEGs and a picture budget)",
     )
-    add_session_end_parser(commands)
+    transcripts.add_parser(commands.add_parser("session-end", help=transcripts.HELP))
     return parser
 
 
@@ -82,7 +84,7 @@ def run_gui(args: argparse.Namespace) -> None:
             projects.append(folder)
             continue
         if not (folder / JOB_FILE).exists() and (folder / JOB_DIRNAME / JOB_FILE).exists():
-            folder = folder / JOB_DIRNAME
+            folder /= JOB_DIRNAME
         folders.append(folder)
     tab = cast("str | None", args.tab)
     serve(folders, projects=projects, port=args.port, window=not args.no_window, tab=tab)
