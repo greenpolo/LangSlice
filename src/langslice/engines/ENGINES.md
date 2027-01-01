@@ -25,7 +25,8 @@ its own. A failed section is in `.failed` with its refusal, which says why.
 - *initial_transform*: None (the section's placement), a `Transform` (`langslice.AffineTransform`),
   a registration holding a transform (`section.transform_from(matrix)`), or `"current"`
   (placement and deformation).
-- *fixed_mask*: a fixed image grid array (bool, or weights in 0..1) or an `Image`;
+- *fixed_mask*: a fixed image grid array (bool, or weights in 0..1, which FireANTs weighs by
+  and Elastix keeps at 0.5 or more) or an `Image`;
   *moving_mask*: a bool array on the section's native plane (`section.plane.mask(regions)`) or
   an `Image`. No mask by default.
 - *damage*: the section's marked damage (`mark_damage`), widened by
@@ -33,6 +34,35 @@ its own. A failed section is in `.failed` with its refusal, which says why.
   moving mask is *moving_mask* (every pixel without one) times 0 there. False compares the marked
   regions too.
 - *metric*, *weights*: as the method takes them, one entry per channel for a sequence.
+- *terms*: `langslice.FitTerms(...)`, the same in every method; none is on by default, and
+  LangSlice makes no mask for them:
+  - *tissue_mask*: the tissue, a bool array on the fixed image grid that you made. Both terms
+    below need it.
+  - *edge_pull*: the weight of an outline channel added to both images: the tissue mask against
+    the atlas's brain (annotation above 0, or *atlas_mask*, a bool array on the native plane),
+    each blurred by *edge_sigma_um* (100 µm) and compared by mean squares. 3 beside the image
+    metric's 1 pulls the tissue's edge onto the atlas outline.
+  - *ignore_atlas_beyond_um*: everything further than this from the tissue at the start is
+    left out on both sides: empty slide, and the atlas of lost tissue, which otherwise pulls the
+    tissue's edge out over the hole. Both sides matter in FireANTs, because SyN warps a fixed
+    mask with the tissue. Lost atlas nearer the tissue than this still counts.
+  - *landmarks*: rows `[x, y, atlas_x, atlas_y]`, or with a weight after them: a fixed image
+    grid pixel and the native atlas pixel it belongs at, pulled together inside the fit. Each
+    method adds weight times distance (mm), summed and divided by N, to its metric. Elastix
+    uses its `CorrespondingPointsEuclideanDistanceMetric` and repeats a point to weight it;
+    FireANTs pulls the tissue within `landmark_radius_um` (500 µm) of each landmark over as one.
+    A method of your own gets them as `landmarks=` (a `langslice.Landmarks` of physical points)
+    only when some are given.
+  - *lost_atlas_falloff_um*: on the moving side, the atlas's brain where the section has no
+    tissue at the start is weighed by a Gaussian of its distance to the tissue (this sigma), so
+    lost tissue's atlas counts less the further it lies from the tissue, and the atlas
+    outline *edge_pull* pulls to draws in with it. FireANTs weighs every pixel by its mask's
+    value; Elastix's masks are binary, so it keeps the atlas within 1.18 sigmas of the tissue.
+  - Inside *ignore_atlas_beyond_um* and without a falloff, *edge_pull* still pulls the tissue's
+    edge toward lost atlas next to it, and how far the tissue follows is the method's
+    stiffness: SyN's smoothed updates carry it further than the B-spline's bending penalty.
+  - `FireantsSyNRegistration(loss=...)` adds a loss of your own, `loss(moved, fixed, mask)` on
+    the images' channels warped to SyN's midpoint, to the fit's.
 
 A section fails when its inputs cannot be made, the method fails, or its result cannot be
 stored. An exception the method raises that is not a fit's failure (a bug in a method of your

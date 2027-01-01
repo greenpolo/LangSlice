@@ -21,7 +21,8 @@ IDENTITY_TOLERANCE = 1e-9
 """How far from the identity an index map may be and still read a grid as it is."""
 
 MASK_THRESHOLD = 0.5
-"""A mask pixel of this value or more is compared (a weight, or True)."""
+"""A mask pixel of this value or more is compared by a method whose masks are binary (Elastix);
+FireANTs weighs each pixel by the mask's value."""
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,34 @@ class FitDefaults:
 
 
 FIT = FitDefaults()
+
+
+@dataclass(frozen=True)
+class Landmarks:
+    """Corresponding points a fit pulls together: ``fixed_points`` ``(N, 2)`` and
+    ``moving_points`` ``(N, D)``, physical points of the fixed and moving images (the atlas's
+    are 3-D), one ``weights`` entry each. A method adds their weighted mean distance (weight
+    times distance in the fixed image's units, summed and divided by N) to its metric."""
+
+    fixed_points: np.ndarray
+    moving_points: np.ndarray
+    weights: np.ndarray
+
+    def __post_init__(self) -> None:
+        fixed = np.asarray(self.fixed_points, dtype=np.float64)
+        moving = np.asarray(self.moving_points, dtype=np.float64)
+        weights = np.asarray(self.weights, dtype=np.float64).reshape(-1)
+        if fixed.ndim != 2 or fixed.shape[1] != 2 or moving.ndim != 2:
+            raise ValueError("landmark points are (N, 2) fixed points and (N, D) moving points")
+        if not len(fixed) or len(moving) != len(fixed) or len(weights) != len(fixed):
+            raise ValueError("landmarks are one fixed point, one moving point and one weight each")
+        if not (np.isfinite(fixed).all() and np.isfinite(moving).all()):
+            raise ValueError("landmark points are finite numbers")
+        if not np.isfinite(weights).all() or (weights < 0).any() or not weights.any():
+            raise ValueError("landmark weights are finite, not negative, and not all 0")
+        object.__setattr__(self, "fixed_points", fixed)
+        object.__setattr__(self, "moving_points", moving)
+        object.__setattr__(self, "weights", weights)
 
 
 @dataclass(frozen=True)
@@ -68,17 +97,23 @@ class RegistrationMethod(Protocol):
         moving_mask: Image | np.ndarray | None = None,
         metric: Metric | Sequence[Metric] | None = None,
         weights: Sequence[float] | None = None,
+        landmarks: Landmarks | None = None,
     ) -> RegistrationResult:
-        """Register *moving* to *fixed*, starting at *initial_transform*."""
+        """Register *moving* to *fixed*, starting at *initial_transform*, pulling *landmarks*
+        together where given (``register`` passes ``landmarks`` only when the caller gave
+        some, so a method without them works as before)."""
         ...
 
 
 @dataclass(frozen=True)
 class FixedGrid:
     """One registration on the fixed image's grid: ``fixed`` and ``moving`` ``(H, W, C)``
-    float32 (the moving read through the initial transform), ``(H, W)`` bool masks or None,
-    one weight per channel, and the grid's physical ``spacing`` and ``origin``. Arrays and
-    numbers only, so it travels to another process; the caller keeps the initial transform."""
+    float32 (the moving read through the initial transform), ``(H, W)`` float32 mask weights
+    in 0..1 or None,
+    one weight per channel, the grid's physical ``spacing`` and ``origin``, and the landmarks
+    (their moving points brought onto this grid through the initial transform) or None.
+    Arrays and numbers only, so it travels to another process; the caller keeps the initial
+    transform."""
 
     fixed: np.ndarray
     moving: np.ndarray
@@ -87,6 +122,7 @@ class FixedGrid:
     weights: tuple[float, ...]
     spacing: tuple[float, float]
     origin: tuple[float, float]
+    landmarks: Landmarks | None = None
 
     @property
     def channels(self) -> int:
@@ -156,13 +192,15 @@ def _per_channel(
 def _mask(
     mask: Image | np.ndarray | None, own: Image, transform: Transform, reference: Image, name: str
 ) -> np.ndarray | None:
-    """A mask on *reference*'s grid: an array on *own*'s grid, or an :class:`Image`."""
+    """A mask on *reference*'s grid, float32 weights in 0..1: an array on *own*'s grid (bool or
+    weights), or an :class:`Image`."""
     if mask is None:
         return None
     if not isinstance(mask, Image) and np.shape(mask) != own.shape:
         raise ValueError(f"{name} is {np.shape(mask)}; its image is {own.shape}")
-    held = mask if isinstance(mask, Image) else own.with_array(np.asarray(mask))
-    return np.asarray(resampled(held, transform, reference, order=0)) >= MASK_THRESHOLD
+    held = mask if isinstance(mask, Image) else own.with_array(np.asarray(mask, np.float32))
+    values = np.asarray(resampled(held, transform, reference, order=0), np.float32)
+    return np.clip(np.nan_to_num(values), 0.0, 1.0)
 
 
 def on_fixed_grid(
@@ -173,10 +211,12 @@ def on_fixed_grid(
     fixed_mask: Image | np.ndarray | None = None,
     moving_mask: Image | np.ndarray | None = None,
     weights: Sequence[float] | None = None,
+    landmarks: Landmarks | None = None,
 ) -> FixedGrid:
     """*fixed* (2-D, on an axis-aligned grid) and *moving* (read through *initial_transform*)
     on the fixed image's grid, with as many channels each; a mask is an array on its image's
-    grid or an :class:`Image` in its space (None: every pixel); *weights* one per channel."""
+    grid or an :class:`Image` in its space (None: every pixel); *weights* one per channel;
+    *landmarks*' moving points taken back through *initial_transform* onto the fixed grid."""
     linear = fixed.affine[:2, :2]
     if fixed.dimension != 2 or fixed.physical_dimension != 2 or linear[0, 1] or linear[1, 0]:
         raise ValueError("the fixed image is 2-D on an axis-aligned grid")
@@ -199,7 +239,16 @@ def on_fixed_grid(
         weights=held,
         spacing=(float(linear[0, 0]), float(linear[1, 1])),
         origin=(float(fixed.affine[0, 2]), float(fixed.affine[1, 2])),
+        landmarks=None if landmarks is None else _on_fixed_grid(landmarks, initial),
     )
+
+
+def _on_fixed_grid(landmarks: Landmarks, initial: Transform) -> Landmarks:
+    """*landmarks* with their moving points where *initial* takes them from on the fixed grid."""
+    back = np.asarray(initial.inverse().transform_points(landmarks.moving_points))
+    if back.shape != landmarks.fixed_points.shape or not np.isfinite(back).all():
+        raise ValueError("a landmark's atlas point does not map back onto the section's plane")
+    return Landmarks(landmarks.fixed_points, back, landmarks.weights)
 
 
 def per_channel(metric: Metric | Sequence[Metric] | None, count: int) -> tuple[Metric, ...]:

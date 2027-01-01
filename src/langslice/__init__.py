@@ -39,12 +39,14 @@ if TYPE_CHECKING:
     from langslice import engines as engines
     from langslice.core.atlas.planes import SlicePlane as SlicePlane
     from langslice.core.geometry.image import Image as Image
+    from langslice.core.geometry.registration import Landmarks as Landmarks
     from langslice.core.geometry.registration import RegistrationResult as RegistrationResult
     from langslice.core.geometry.transforms import AffineTransform as AffineTransform
     from langslice.core.refusal import RefusedError as RefusedError
     from langslice.engines import ElastixAffineRegistration as ElastixAffineRegistration
     from langslice.engines import ElastixBSplineRegistration as ElastixBSplineRegistration
     from langslice.engines import FireantsSyNRegistration as FireantsSyNRegistration
+    from langslice.engines import FitTerms as FitTerms
     from langslice.engines import register as register
     from langslice.job.masks import damage_mask as damage_mask
     from langslice.job.masks import dilate as dilate
@@ -64,11 +66,13 @@ LIBRARY: dict[str, str] = {
     "ElastixAffineRegistration": "langslice.engines",
     "ElastixBSplineRegistration": "langslice.engines",
     "FireantsSyNRegistration": "langslice.engines",
+    "FitTerms": "langslice.engines",
     "gpu_turn": "langslice.runtime.slots",
     "Image": "langslice.core.geometry.image",
     "SlicePlane": "langslice.core.atlas.planes",
     "AffineTransform": "langslice.core.geometry.transforms",
     "RegistrationResult": "langslice.core.geometry.registration",
+    "Landmarks": "langslice.core.geometry.registration",
     "Registration": "langslice.job.registration",
     "RefusedError": "langslice.core.refusal",
     "damage_mask": "langslice.job.masks",
