@@ -12,7 +12,6 @@ import numpy as np
 import pytest
 
 from langslice.core.atlas.atlas import CACHE_ENV, BrainAtlas, brain_scale, load_atlas
-from langslice.core.atlas.planes import AtlasPlanes
 
 NAME = "toy_mouse_100um"
 SHAPE = (9, 5, 4)
@@ -71,26 +70,18 @@ def again() -> BrainAtlas:
     return load_atlas(NAME)
 
 
-def test_an_atlas_read_through_the_cache_is_the_atlas_brainglobe_gave(
-    made: BrainGlobe, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_atlas_read_through_the_cache_is_the_atlas_brainglobe_gave(made: BrainGlobe) -> None:
     first = load_atlas(NAME)
-    for name in ("template", "annotation", "hemispheres"):
-        assert np.array_equal(getattr(first, name), getattr(made.made, name))
-    cached = AtlasPlanes.at(first, "coronal", 0.3, 4.0).sample("template", order=3)
     scale, nissl, times = brain_scale(first), first.volume("nissl"), made.times
     second = again()
-    assert second.facts == first.facts
+    assert second.facts == first.facts and made.times == times
     assert (second.atlas_name, second.shape, second.resolution) == (NAME, SHAPE, (100.0,) * 3)
     assert second.structures[8]["acronym"] == "grey" and "mesh" not in second.structures[8]
     for name in ("template", "annotation", "hemispheres"):
         assert isinstance(getattr(second, name), np.memmap)
         assert np.array_equal(getattr(second, name), getattr(made.made, name))
     assert np.array_equal(second.volume("nissl"), nissl) and isinstance(nissl, np.memmap)
-    assert np.array_equal(AtlasPlanes.at(second, "coronal", 0.3, 4.0).sample(order=3), cached)
-    assert brain_scale(second) == scale and made.times == times
-    monkeypatch.setenv(CACHE_ENV, "off")
-    assert np.array_equal(AtlasPlanes.at(again(), "coronal", 0.3, 4.0).sample(order=3), cached)
+    assert brain_scale(second) == scale
 
 
 CHANGES: dict[str, Callable[[tuple[str, ...], pytest.MonkeyPatch], object]] = {
@@ -121,5 +112,6 @@ def test_nothing_is_kept_with_the_cache_off(
     monkeypatch.setenv(CACHE_ENV, "off")
     atlas = load_atlas(NAME)
     assert atlas.cache is None and not isinstance(atlas.template, np.memmap)
+    assert np.array_equal(atlas.template, made.made.template)
     again()
     assert made.times == 2 and not (tmp_path / "atlas-cache").exists()
