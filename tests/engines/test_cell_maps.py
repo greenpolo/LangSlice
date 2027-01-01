@@ -161,7 +161,7 @@ def test_a_sections_cell_density_is_a_fixed_image_brightest_where_its_cells_are(
             section.cell_density("nuclei", kernel_um=0.0)
     assert density.shape == stain.shape and density.array.dtype == np.float32
     np.testing.assert_allclose(density.affine, stain.affine)
-    assert 0.0 <= float(density.array.min()) and float(density.array.max()) <= 255.0
+    assert float(density.array.min()) >= 0.0 and float(density.array.max()) <= 255.0
     height, width = density.shape
     row, col = np.unravel_index(int(np.argmax(density.array)), density.shape)
     assert 0.2 * height < row < 0.8 * height and 0.2 * width < col < 0.8 * width

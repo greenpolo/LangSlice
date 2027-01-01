@@ -5,6 +5,7 @@ sandbox) and go with what they hold."""
 from __future__ import annotations
 
 from pathlib import Path
+from typing import NoReturn
 from unittest import mock
 
 import pytest
@@ -26,12 +27,16 @@ def test_caches_and_threads_scale_with_the_machine_and_never_shrink() -> None:
     assert free is not None and 0.0 < free <= machine.memory_gib()
 
 
+def _fill_and_fail(made: Path) -> NoReturn:
+    (made / "inside").mkdir()
+    (made / "inside" / "file.txt").write_text("x", encoding="utf-8")
+    raise RuntimeError
+
+
 def test_a_scratch_folder_is_new_writable_and_gone_after_even_on_an_error(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError), scratch_folder("langslice-test-", tmp_path) as made:
-        assert made.parent == tmp_path and made.name.startswith("langslice-test-")
-        (made / "inside").mkdir()
-        (made / "inside" / "file.txt").write_text("x", encoding="utf-8")
-        raise RuntimeError
+        _fill_and_fail(made)
+    assert made.parent == tmp_path and made.name.startswith("langslice-test-")
     assert not made.exists()
     with scratch_folder("t-", tmp_path) as first, scratch_folder("t-", tmp_path) as second:
         assert first != second

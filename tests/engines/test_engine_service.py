@@ -95,7 +95,11 @@ def test_a_task_runs_in_the_service_which_says_what_it_fits_on_without_torch_her
         child_environment({"PYTHONPATH": "elsewhere"})["PYTHONPATH"].split(os.pathsep)[0] == first
     )
     counted = subprocess.run(
-        [sys.executable, "-c", COUNTING], capture_output=True, text=True, env=child_environment()
+        [sys.executable, "-c", COUNTING],
+        capture_output=True,
+        text=True,
+        env=child_environment(),
+        check=False,
     )
     assert counted.returncode == 0, counted.stdout + counted.stderr
     ours = str(Path(langslice.__file__).resolve())
@@ -125,8 +129,12 @@ def test_a_task_the_service_cannot_take_runs_here(
 ) -> None:
     called: list[int] = []
     script = types.ModuleType("only_in_this_process")
-    vars(script)["called"] = called
-    exec("def loss():\n    called.append(1)\n", vars(script))
+
+    def loss() -> None:
+        called.append(1)
+
+    loss.__module__, loss.__qualname__ = script.__name__, "loss"
+    vars(script)["loss"] = loss
     monkeypatch.setitem(sys.modules, script.__name__, script)
     with slab_job(positions=POSITIONS) as job:
         for loss in (lambda: called.append(1), vars(script)["loss"]):

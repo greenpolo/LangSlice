@@ -75,9 +75,9 @@ def fake_torch(free_gib: list[float], emptied: mock.Mock) -> types.SimpleNamespa
         is_available=lambda: True,
         is_initialized=lambda: True,
         empty_cache=emptied,
-        mem_get_info=lambda device: (int(free_gib[0] * machine.GIB), 16 * machine.GIB),
-        memory_reserved=lambda device: 0,
-        memory_allocated=lambda device: 0,
+        mem_get_info=lambda _device: (int(free_gib[0] * machine.GIB), 16 * machine.GIB),
+        memory_reserved=lambda _device: 0,
+        memory_allocated=lambda _device: 0,
     )
     return types.SimpleNamespace(cuda=cuda)
 
