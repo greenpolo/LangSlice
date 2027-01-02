@@ -119,6 +119,9 @@ SyN, from a tissue mask you make (LangSlice makes none):
   channels warped to SyN's midpoint (`(1, C, H, W)` tensors and the compared
   pixels); `landmark_radius_um` is how much tissue around each landmark is
   pulled over with it.
+- Over a stack, `terms` takes a list, one `FitTerms` per section in order:
+  the sections fit together in one call, as fast as a call without terms,
+  where a call per section fits them one at a time.
 
 ```python
 import numpy as np
@@ -157,6 +160,18 @@ syn = langslice.register(
 )
 for fitted in (bspline, syn):
     print(job.pictures.show(fitted[0].picture())[0].path)
+
+
+def tissue_of(each):
+    grey = each.image("preprocessed").array.astype(np.float32)
+    return ndimage.binary_opening(grey > np.percentile(grey, 1) + 9, iterations=3)
+
+
+stack = langslice.register(
+    job.sections,
+    langslice.FireantsSyNRegistration(),
+    terms=[langslice.FitTerms(tissue_mask=tissue_of(each), edge_pull=1.0) for each in job.sections],
+)
 ```
 """
 

@@ -281,3 +281,35 @@ def test_fit_terms_refuse_numbers_that_are_no_amount_and_a_tissue_mask_without_t
         still = Still()
         assert not engines.register(section, still, terms=wide).failed
         assert mask_of(still.seen[0]["fixed_mask"]).all()
+
+
+def test_one_fit_terms_per_section_reaches_each_section_as_its_own_call_would() -> None:
+    """A list of FitTerms, one per section in order, gives each section the inputs its own call
+    with its own terms gives (an entry None: no term); a list of another length, or an entry
+    that is no FitTerms, is refused before any fit."""
+    with slab_job(positions=POSITIONS) as job:
+        place_affine(job, SECTIONS)
+        sections = [job.section(name) for name in SECTIONS]
+        width, height = sections[0].fixed_size
+        tissues = []
+        for number in range(len(sections)):
+            tissue = np.zeros((height, width), bool)
+            tissue[:, : width // (number + 2)] = True
+            tissues.append(tissue)
+        each = [langslice.FitTerms(tissue_mask=t, edge_pull=2.0) for t in tissues[:-1]]
+        together = Still()
+        assert not engines.register(sections, together, terms=[*each, None]).failed
+        for section, terms, seen in zip(sections, [*each, None], together.seen, strict=True):
+            alone = Still()
+            engines.register(section, alone, terms=terms)
+            assert np.array_equal(seen["fixed"], alone.seen[0]["fixed"])
+            assert tuple(seen["weights"] or ()) == tuple(alone.seen[0]["weights"] or ())
+        assert np.array_equal(together.seen[0]["fixed"][..., -1] >= 0.5, tissues[0])
+        assert together.seen[-1]["fixed"].ndim == 2
+        for terms, words in (
+            (each[:1], "one FitTerms per section"),
+            ([*each, "edge"], "is a langslice.FitTerms"),
+        ):
+            given: Any = terms
+            with pytest.raises(RefusedError, match=words):
+                engines.register(sections, Still(), terms=given)
